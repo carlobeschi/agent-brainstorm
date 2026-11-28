@@ -13,6 +13,8 @@ It is a way to see what several agents come up with for the same problem, how th
 
 You choose how much to take part. The lean default runs on its own: press Start and watch (an agent can even write the brief from a one-line goal). Optional layers make it interactive: you can choose which ideas get built, judge the results, and act as a facilitator whom the agents can ask questions before they start or whenever they need help. **[docs/USING.md](docs/USING.md)** explains what the app is good for and each place where you can step in.
 
+**[Watch a replay online](https://carlobeschi.github.io/agent-brainstorm/demo/)**: three real runs with Claude and Codex, a few slides each, then the run itself sped up. Nothing runs there; it replays saved runs.
+
 ## Run it
 
 You need Node.js 18 or newer, git, and at least two agent command-line tools installed and signed in, for example [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude`), [Codex](https://github.com/openai/codex) (`codex`), Antigravity (`agy`) or Mistral Vibe (`vibe`).
@@ -133,7 +135,7 @@ Nothing runs online: the agents need your computer. What can go online is a repl
 node scripts/build-demo.js demo/demo.json docs/demo
 ```
 
-`demo/demo.json` names the run folders and the slides (`title`, `text`, an optional `image`). Home folder paths are taken out of everything copied, and the script then lists every line that still looks personal (a path, an email address, a key, or a word you add under `watch`), for you to read before you publish the folder, for example with GitHub Pages.
+`demo/demo.json` names the run folders and the slides (`title`, `text`, an optional `image`). Home folder paths are taken out of everything copied, and the script then lists every line that still looks personal (a path, an email address, a key, or a word you add under `watch`), for you to read before you publish the folder, for example with GitHub Pages. The replay linked at the top is `docs/demo/`, built this way.
 
 ## Your own agents and models
 
