@@ -40,6 +40,7 @@ const api = (p, opts = {}) => fetch(BASE + p, { ...opts, headers: { 'X-Brainstor
 // The page: the form's "Customize run" panel (everything past problem, context and agents),
 // the run's views (Now, Your turn, Result, Steps), and one step's detail in Steps.
 const customize = async page => { const d = page.locator('details.custom'); if (await d.getAttribute('open') === null) await d.locator('summary').click(); };
+const helpWrite = async page => { const d = page.locator('details.helpwrite'); if (await d.getAttribute('open') === null) await d.locator('summary').click(); };
 const tab = (page, v) => page.locator(`[data-f="tab:${v}"]`).click();
 const step = async (page, n) => { await tab(page, 'steps'); await page.locator(`[data-f="step:${n}"]`).click(); };
 
@@ -263,6 +264,7 @@ test('a blind run from the page: the pick comes first, then votes (raw and adjus
   // A setting hidden in "Customize run" before an example is chosen does not carry over.
   await customize(page);
   await page.check('#help');
+  await helpWrite(page);
   await page.selectOption('#example', 'bug-hunt');
   await expect(page.locator('#context')).toHaveValue('@examples/shop-totals');
   await expect(page.locator('#help')).not.toBeChecked();
@@ -358,7 +360,6 @@ test('where the person steps in: an agent writes the brief from a one-line goal'
 test('where the person steps in: the run waits for the person to choose what gets built', async ({ page }) => {
   test.setTimeout(90000);
   await page.goto(`${BASE}/#k=${key}`);
-  await page.selectOption('#example', '');
   await page.fill('#problem', 'You choose');
   await page.fill('#context', '');
   await page.locator('.agent', { hasText: 'Agent C' }).locator('input').uncheck();
@@ -658,7 +659,6 @@ test('second round off: the run ends after the build, as before', async () => {
 test('from the page: the steps of the run, then the person plays along, reviews, and picks the winner', async ({ page }) => {
   test.setTimeout(90000);
   await page.goto(`${BASE}/#k=${key}`);
-  await page.selectOption('#example', '');
   await page.fill('#problem', 'Page play');
   await page.fill('#context', '');
   for (const x of ['Agent C', 'bad']) await page.locator('.agent', { hasText: x }).locator('input').uncheck();
@@ -749,4 +749,9 @@ test('"Show me": a build\'s own web page opens from the second port, only with t
   const link = page.locator('[data-f="show:a"]');
   await expect(link).toHaveAttribute('href', `${view}/${S.view.token}/a/index.html`);
   await expect(link).toHaveAttribute('target', '_blank');
+  // A new brainstorm starts from zero, with nothing from the last one filled in.
+  await page.getByRole('button', { name: 'New brainstorm' }).click();
+  await expect(page.locator('#problem')).toHaveValue('');
+  await expect(page.locator('#context')).toHaveValue('');
+  await expect(page.locator('details.helpwrite')).not.toHaveAttribute('open', '');
 });

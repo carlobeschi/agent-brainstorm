@@ -34,7 +34,7 @@ The agents that are not installed are greyed out. Click **Test the agents first*
 
 ## The form
 
-The form shows only what every run needs: an example to start from, the problem, the context, the agents, and **Start**. A line above Start lists the steps the run will take. Everything else is in one **Customize run** panel, in three groups: *The steps* (brief, research, sizes, criteria, round 2), *Where you step in* (all off by default) and *Prompts*. While it is closed, the panel lists each setting that differs from the default. Choosing an example sets everything in the panel back to its default first, and **Back to the defaults** does the same. The page remembers whether you left the panel open.
+The form shows only what every run needs: the problem, the context, the agents, and **Start**. It starts empty each time. You write the problem; **Help me write it**, under it, opens the ready-made examples and the choice of an agent that writes the brief from a short goal. A line above Start lists the steps the run will take. Everything else is in one **Customize run** panel, in three groups: *The steps* (research, sizes, criteria, round 2), *Where you step in* (all off by default) and *Prompts*. While it is closed, the panel lists each setting that differs from the default. Choosing an example sets everything in the panel back to its default first, and **Back to the defaults** does the same. The page remembers whether you left the panel open.
 
 | Setting | What it does |
 |---|---|

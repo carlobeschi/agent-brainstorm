@@ -66,7 +66,8 @@
   async function form() {
     current = null; seq++; clearTimeout(timer); loadRuns();
     try { info = await call('GET', '/api/agents'); } catch (e) { view.replaceChildren(h('p', { class: 'msg' }, e.message)); return; }
-    const saved = (() => { try { return JSON.parse(localStorage.getItem('brainstorm-form') || '{}'); } catch { return {}; } })();
+    // A new brainstorm starts from zero: nothing from the last one is filled in.
+    const saved = {};
     const problem = h('textarea', { id: 'problem', placeholder: 'What should the agents explore? Describe the problem, the goal, and what a good result looks like.' });
     problem.value = saved.problem || '';
     const context = h('input', { type: 'text', id: 'context', placeholder: '~/projects/my-app  or  https://github.com/owner/repo  (optional)' });
@@ -131,7 +132,6 @@
       play: playMe.checked, refine: refine.checked, review_by_me: refine.checked && reviewMe.checked, final_decide: finalBy.value });
     const startBtn = h('button', { class: 'go', onclick: async () => {
       const body = read();
-      try { localStorage.setItem('brainstorm-form', JSON.stringify(body)); } catch {}
       startBtn.disabled = true; msg.textContent = '';
       try { const { id } = await call('POST', '/api/runs', body); openRun(id); } catch (e) { msg.textContent = e.message; startBtn.disabled = false; }
     } }, 'Start');
@@ -165,10 +165,8 @@
     // What differs from the defaults, shown on the closed panel.
     const chips = h('span', { class: 'chips', 'aria-live': 'polite' });
     const drawChips = () => {
-      const lab = id => (info.agents.find(a => a.id === id) || {}).label || id;
       const nCrit = criteria.value.split('\n').map(s => s.replace(/^[-*•\s]+/, '').trim()).filter(Boolean).length;
       const on = [
-        briefBy.value && `brief by ${lab(briefBy.value)}`,
         research.value !== 'off' && (research.value === 'shared' ? 'research, shared' : 'research, kept apart'),
         Number(ideas.value) !== 3 && `${ideas.value} ideas each`,
         Number(maxWords.value) > 0 && `at most ${maxWords.value} words`,
@@ -193,7 +191,6 @@
     const custom = h('details', { class: 'stage custom' },
       h('summary', {}, h('span', { class: 'ct' }, 'Customize run'), ' ', chips),
       grp('The steps', 'what the run does, and how big',
-        h('label', { for: 'brief' }, 'Who writes the brief? ', h('small', {}, 'an agent can turn a short goal into the full problem every step works from')), briefBy,
         h('label', { for: 'research' }, 'Research first? ', h('small', {}, 'each agent looks into the problem alone (the web where it can, read-only) and brings a few findings with sources')), research,
         h('div', { class: 'row' },
           h('div', {}, h('label', { for: 'ideas' }, 'Ideas per agent'), ideas),
@@ -217,13 +214,19 @@
     custom.addEventListener('toggle', () => { try { localStorage.setItem('brainstorm-custom', custom.open ? '1' : '0'); } catch {} });
     custom.addEventListener('change', redraw);
     custom.addEventListener('input', drawChips);
+    briefBy.addEventListener('change', redraw);
     redraw();
+
+    // You write the problem. Help is one click away: an example to start from, or an agent that writes it from a goal.
+    const helpWrite = h('details', { class: 'helpwrite' },
+      h('summary', {}, 'Help me write it ', h('small', {}, 'start from an example, or let an agent write it from a short goal')),
+      ...(presets.length ? [h('label', { for: 'example' }, 'Start from an example ', h('small', {}, 'ready-made software scenarios: they fill in the problem and context, and set everything else to its default')), exSel, exWhy] : []),
+      h('label', { for: 'brief' }, 'Who writes the brief? ', h('small', {}, 'an agent can turn what you write, even one line, into the full problem every step works from')), briefBy);
 
     view.replaceChildren(
       h('h2', { class: 'formtitle' }, 'New brainstorm'),
       h('div', { class: 'stage core' },
-        ...(presets.length ? [h('label', { for: 'example' }, 'Start from an example ', h('small', {}, 'ready-made software scenarios: they fill in the problem and context, and set everything else to its default')), exSel, exWhy] : []),
-        h('label', { for: 'problem' }, 'The problem ', h('small', {}, 'what you want explored')), problem,
+        h('label', { for: 'problem' }, 'The problem ', h('small', {}, 'what you want explored')), problem, helpWrite,
         h('label', { for: 'context' }, 'Context ', h('small', {}, 'a folder on this computer or a git link the agents can read; they work on a copy')), context,
         h('label', {}, 'Agents ', h('small', {}, `from ${info.file}`)), h('div', { class: 'agents' }, boxes)),
       h('div', { class: 'flowbox' }, h('p', { class: 'note' }, 'What this run will do'), flow),
