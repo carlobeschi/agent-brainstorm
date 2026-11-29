@@ -17,6 +17,7 @@ process.stdin.on('end', () => {
     const mark = require('path').join(require('os').tmpdir(), `bs-fake-${require('crypto').createHash('md5').update(process.cwd()).digest('hex')}`);
     if (name === 'b' && !fs.existsSync(mark)) { fs.writeFileSync(mark, 'x'); console.error('provider error'); process.exit(2); }
     fs.writeFileSync(`plan-${name}.md`, `# ${name}\n`);
+    if (/a web page/.test(p)) fs.writeFileSync('index.html', `<!doctype html><title>${name}</title><h1>page by ${name}</h1>`);
     fs.writeFileSync('BRAINSTORM.md', `built by ${name} home ${require('path').basename(process.env.HOME || '')}\n`);
     return console.log(`WHAT I BUILT: a plan, by ${name} (Claude).\nHOW TO SEE IT: open plan-${name}.md\nNOT DONE: nothing`);
   }

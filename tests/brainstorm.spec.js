@@ -730,3 +730,23 @@ test('from the page: the steps of the run, then the person plays along, reviews,
   await tab(page, 'turn');
   await expect(page.locator('#sec-rate [data-f="mf:b"]')).toHaveValue('8');
 });
+
+test('"Show me": a build\'s own web page opens from the second port, only with the run\'s token', async ({ page }) => {
+  const { id } = await (await api('/api/runs', { method: 'POST', body: JSON.stringify({ problem: 'Make a web page', agents: ['a', 'c'], ideas_per_agent: 1, top: 1, refine: false }) })).json();
+  const S = await waitDone(id);
+  expect(S.view.port).toBe(PORT + 100);
+  const view = `http://127.0.0.1:${S.view.port}/view/${id}`;
+  const ok = await fetch(`${view}/${S.view.token}/a/index.html`);
+  expect(ok.status).toBe(200);
+  expect(ok.headers.get('content-type')).toContain('text/html');
+  expect(await ok.text()).toContain('page by a');
+  expect((await fetch(`${view}/${'0'.repeat(32)}/a/index.html`)).status).toBe(404);
+  expect((await fetch(`${view}/${S.view.token}/a/.git`)).status).toBe(404);
+  expect((await fetch(`${view}/${S.view.token}/a/..%2F..%2Fstate.json`)).status).toBe(404);
+  await page.goto(`${BASE}/#k=${key}`);
+  await page.locator('.runlink', { hasText: 'Make a web page' }).first().click();
+  await tab(page, 'result');
+  const link = page.locator('[data-f="show:a"]');
+  await expect(link).toHaveAttribute('href', `${view}/${S.view.token}/a/index.html`);
+  await expect(link).toHaveAttribute('target', '_blank');
+});

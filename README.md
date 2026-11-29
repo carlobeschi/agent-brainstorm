@@ -74,7 +74,7 @@ The run page has a small summary that stays at the top: the title, one status li
 - **Final vote**: every score and reason for the refined builds, and your own scores, kept apart.
 - **Your look at the results** (in Your turn): one form to score each winning idea apart from each agent's execution of it (the refined builds, when there was a second round). Also note whether each build report matches what you found ("claims more", "claims less"): a gap, not a verdict, since the agent may not have noticed.
 
-Files open in a drawer over the page, two side by side; **Esc** closes it. The online demo replays runs through the same page, read-only: it has no Your turn view, no forms and no stop button, and it covers round 2 too.
+When a build made a web page, **Show me** opens it in a new tab, as the agent left it. The page comes from a second port (`BRAINSTORM_VIEW_PORT`), so it runs in its own space and cannot reach the app or its key. Files open in a drawer over the page, two side by side; **Esc** closes it. The online demo replays runs through the same page, read-only: it has no Your turn view, no forms and no stop button, and it covers round 2 too.
 
 Each run is a folder in `~/.agent-brainstorm/runs/<date>-<words>/`:
 
@@ -210,6 +210,7 @@ Never put API keys in `agents.json` or the page. Give them through the environme
 | Variable | Default |
 |---|---|
 | `BRAINSTORM_PORT` | `8795` |
+| `BRAINSTORM_VIEW_PORT` | the port plus 100 (`8895`): where **Show me** opens the builds' pages |
 | `BRAINSTORM_HOME` | `~/.agent-brainstorm` |
 | `BRAINSTORM_OUT` | `~/.agent-brainstorm/runs` |
 | `BRAINSTORM_AGENTS` | `~/.agent-brainstorm/agents.json` if present, else `app/agents.json` |

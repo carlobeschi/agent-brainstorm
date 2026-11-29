@@ -901,6 +901,7 @@
         const md = b && b.files.find(f => /(^|\/)BRAINSTORM\.md$/i.test(f.path));
         return h('div', { class: 'bs' }, h('b', {}, a.label), stepStatus(st),
           b ? h('span', { class: 'note' }, `${plural(b.files.length, 'file')} changed · +${sum(b, 'added')} −${sum(b, 'removed')}`) : null,
+          showMe(S, a.id),
           h('button', { class: 'link', 'data-f': 'see:' + a.id, onclick: () => go('steps', 'build', 'b-' + a.id) }, 'see the build'),
           md ? h('button', { class: 'link', 'data-f': 'md:' + a.id, onclick: () => showFile(`build/${a.id}/${md.path}`) }, 'open BRAINSTORM.md') : null,
           rep && (rep.built || rep.pre) ? h('div', { class: 'teaser' }, firstSentence(rep.built || rep.pre)) : null);
@@ -918,12 +919,23 @@
       h('b', {}, `${label(S, S.final_winner)}'s build`),
       h('div', { class: 'note' }, `${r.mean == null ? 'no final scores' : `final average ${r.mean.toFixed(1)} from ${plural(r.n, 'vote')}`} · ${S.final_winner_by === 'you' ? `${YOUR} pick` + (S.agents_final_winner ? ` (the agents' vote had picked ${label(S, S.agents_final_winner)})` : '') : 'picked by the agents\' final vote'}${S.final_tie && S.final_winner_by !== 'you' ? ' · a tie, broken by lot' : ''}`),
       rf.took ? h('div', { class: 'note' }, `took ${rf.took.length} of ${rf.suggestions.length} suggested changes`) : null,
-      h('div', { class: 'wl' }, h('button', { class: 'link', 'data-f': 'win:see', onclick: () => go('steps', 'refine', 'rf-' + S.final_winner) }, 'see what it changed'), ' ',
+      h('div', { class: 'wl' }, showMe(S, S.final_winner), ' ', h('button', { class: 'link', 'data-f': 'win:see', onclick: () => go('steps', 'refine', 'rf-' + S.final_winner) }, 'see what it changed'), ' ',
         h('button', { class: 'link', 'data-f': 'win:final', onclick: () => go('steps', 'final') }, 'see the final vote')),
       rest.length ? note('Then: ', rest.map(x => `${label(S, x.agent)}${x.mean == null ? '' : ` ${x.mean.toFixed(1)}`}`).join(' · ')) : null);
   }
 
   // ---- Second round: reviews, refinements, final vote ----
+  // "Show me": the build's web page, when it made one, opened from the app's second port in a new tab.
+  function showMe(S, id) {
+    const b = S.builds && S.builds[id];
+    if (READONLY || !S.view || !b) return null;
+    const files = [...b.files, ...((S.refined && S.refined[id] && S.refined[id].files) || [])].map(f => f.path);
+    const html = [...new Set(files.filter(f => /\.html?$/i.test(f)))];
+    const entry = html.find(f => /^index\.html?$/i.test(f)) || html.sort((x, y) => x.split('/').length - y.split('/').length || x.length - y.length)[0];
+    if (!entry) return null;
+    const href = `http://${location.hostname}:${S.view.port}/view/${encodeURIComponent(S.id)}/${S.view.token}/${encodeURIComponent(id)}/${entry.split('/').map(encodeURIComponent).join('/')}`;
+    return h('a', { class: 'showme', href, target: '_blank', rel: 'noopener noreferrer', 'data-f': 'show:' + id, title: entry }, 'Show me');
+  }
   const builders = S => S.agents.filter(a => S.builds && S.builds[a.id] && S.builds[a.id].files.length);
   // Refine report: WHAT I CHANGED / TOOK / LEFT / NOT DONE.
   function parseRefine(t) {
@@ -1013,7 +1025,7 @@
           return h('div', { class: 'card' },
             h('h3', {}, h('span', {}, `${b.label}'s build`), h('span', { class: 'lk' },
               md ? h('button', { class: 'link', 'data-f': 'mr:md:' + b.id, onclick: () => showFile(`build/${b.id}/${md.path}`) }, 'BRAINSTORM.md') : null, ' ',
-              h('button', { class: 'link', 'data-f': 'mr:see:' + b.id, onclick: () => go('steps', 'build', 'b-' + b.id) }, 'see the build'))),
+              h('button', { class: 'link', 'data-f': 'mr:see:' + b.id, onclick: () => go('steps', 'build', 'b-' + b.id) }, 'see the build'), ' ', showMe(S, b.id))),
             field('input', `mr:w:${b.id}`, { type: 'text', placeholder: 'What works', 'aria-label': `${b.label}: what works` }, ''),
             field('input', `mr:p:${b.id}`, { type: 'text', placeholder: 'Problems', 'aria-label': `${b.label}: problems` }, ''),
             field('textarea', `mr:s:${b.id}`, { rows: '3', placeholder: 'Changes you suggest, one per line', 'aria-label': `${b.label}: changes you suggest` }, ''));
@@ -1036,6 +1048,7 @@
       return box('sec-mywinner', 'Your final vote', 'open each refined build, score it if you like, and pick the winner; the agents\' scores appear after you pick',
         h('div', { class: 'picks' }, ids.map(id => h('div', { class: 'pickrow' },
           h('label', { class: 'pickname' }, field('input', 'mw', { type: 'radio', name: 'mw', value: id }, null), ' ', h('b', {}, `${label(S, id)}'s build`)), ' ', scoreSel(id),
+          showMe(S, id),
           ' ', h('button', { class: 'link', 'data-f': 'mw:see:' + id, onclick: () => go('steps', 'refine', 'rf-' + id) }, 'what it changed'),
           S.builds && S.builds[id] ? h('div', { class: 'note path' }, S.builds[id].folder) : null))),
         field('input', 'mwwhy', { type: 'text', placeholder: 'Why the winner, in a line (optional)', 'aria-label': 'Why this one' }, ''),
