@@ -621,10 +621,16 @@ test('from the page: the steps of the run, then the person plays along, reviews,
   // Your pick of the winner, after the agents' final vote.
   const win = page.locator('#sec-mywinner');
   await expect(win).toBeVisible({ timeout: 30000 });
-  await expect(page.locator('#sec-final table.vote')).toBeVisible();
+  // Until the person picks, the agents' final scores and their winner stay hidden.
+  await expect(page.locator('#sec-final table.vote')).toHaveCount(0);
+  await expect(page.locator('#sec-final')).toContainText('hidden until you pick');
+  await expect(page.locator('.winner')).toHaveCount(0);
   await win.locator('label', { hasText: 'Agent B\'s build' }).locator('input').check();
+  await win.getByLabel('Agent B\'s build: your score').selectOption('8');
   await win.getByRole('button', { name: 'This one wins' }).click();
   await expect(page.locator('.headline')).toContainText('The winner is Agent B\'s build, your pick', { timeout: 30000 });
+  await expect(page.locator('#sec-final table.vote')).toBeVisible();
+  await expect(page.locator('#sec-final th', { hasText: 'You (kept apart)' })).toBeVisible();
   await expect(page.locator('.winner')).toContainText('the agents\' vote had picked Agent A');
   await expect(page.locator('ol.story')).toContainText('1 idea from you');
   await expect(page.locator('#sec-review')).toContainText('a change from me');

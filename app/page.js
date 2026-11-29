@@ -520,8 +520,10 @@
   }
 
   // The build that won the final vote (or the person's pick), and the others in order.
+  // The person decides the winner and has not yet: the agents' final scores stay hidden until then.
+  const pickNow = S => S.final_decide === 'me' && !!S.final_ranking && !(S.human || {}).winner && !ENDED.includes(S.phase);
   function winnerBox(S) {
-    if (!S.final_ranking || !S.final_winner) return null;
+    if (!S.final_ranking || !S.final_winner || pickNow(S)) return null;
     const r = S.final_ranking.find(x => x.agent === S.final_winner) || {};
     const rest = S.final_ranking.filter(x => x.agent !== S.final_winner);
     const rf = (S.refined || {})[S.final_winner] || {};
@@ -550,7 +552,8 @@
       S.builds ? [go('build', 'Build'), `: ${plural(built, 'agent')} of ${S.agents.length} built something.`] : null,
       S.suggestions ? [go('review', 'Review'), `: ${plural(sugg, 'suggested change')} in all.`] : S.refine_skipped ? [go('review', 'Review'), ': skipped, ' + S.refine_skipped + '.'] : null,
       S.refined && Object.keys(S.refined).length ? [go('refine', 'Refine'), `: the builders made ${took} of them.`] : null,
-      S.final_ranking ? [go('final', 'Final vote'), `: ${S.final_ranking.map(r => `${label(S, r.agent)} ${r.mean == null ? '–' : r.mean.toFixed(1)}`).join(', ')}.`] : null,
+      S.final_ranking && pickNow(S) ? [go('mywinner', 'Final vote'), ': the agents have scored the refined builds; their scores stay hidden until you pick the winner.']
+      : S.final_ranking ? [go('final', 'Final vote'), `: ${S.final_ranking.map(r => `${label(S, r.agent)} ${r.mean == null ? '–' : r.mean.toFixed(1)}`).join(', ')}.`] : null,
     ].filter(Boolean);
     return items.length > 1 ? h('ol', { class: 'story', 'aria-label': 'How the run went' }, items.map(i => h('li', {}, ...i))) : null;
   }
@@ -649,15 +652,24 @@
           h('button', { class: 'go', 'data-f': 'mrsave', onclick: () => saveHuman(S, { review: { builds: Object.fromEntries(B.map(b => [b.id, { works: drafts.get(`mr:w:${b.id}`) || '', problems: drafts.get(`mr:p:${b.id}`) || '', suggestions: drafts.get(`mr:s:${b.id}`) || '' }])) } }, msg) }, 'Send my review'),
           h('button', { 'data-f': 'mrskip', onclick: () => saveHuman(S, { review: { skip: true } }, msg) }, 'Skip: the agents\' reviews are enough'), msg));
     }
-    if (S.final_decide === 'me' && S.final_ranking && !H.winner && !ENDED.includes(S.phase)) {
-      return box('sec-mywinner', 'Pick the winner', 'the agents\' final vote is below; your pick decides',
-        h('div', { class: 'picks' }, S.final_ranking.map(r => h('label', { class: 'idea pick' },
-          field('input', 'mw', { type: 'radio', name: 'mw', value: r.agent }, null),
-          h('span', {}, h('b', {}, `${label(S, r.agent)}'s build`), h('small', { class: 'note' }, r.mean == null ? ' · no votes' : ` · agents' average ${r.mean.toFixed(1)}`))))),
-        field('input', 'mwwhy', { type: 'text', placeholder: 'Why, in a line (optional)', 'aria-label': 'Why this one' }, ''),
+    if (pickNow(S)) {
+      const ids = S.final_ranking.map(r => r.agent);
+      const scoreSel = id => field('select', `mw:s:${id}`, { 'aria-label': `${label(S, id)}'s build: your score` }, '', h('option', { value: '' }, 'score –'), Array.from({ length: 10 }, (_, k) => h('option', { value: String(k + 1) }, String(k + 1))));
+      const send = async body => {
+        const sc = Object.fromEntries(ids.map(id => [id, { score: drafts.get(`mw:s:${id}`) || '', note: '' }]));
+        try {
+          if (ids.some(id => sc[id].score)) await call('POST', `/api/runs/${encodeURIComponent(S.id)}/human`, { final: { builds: sc } });
+          await saveHuman(S, body, msg);
+        } catch (e) { msg.textContent = e.message; }
+      };
+      return box('sec-mywinner', 'Your final vote', 'open each refined build, score it if you like, and pick the winner; the agents\' scores appear after you pick',
+        h('div', { class: 'picks' }, ids.map(id => h('div', { class: 'idea pick' },
+          h('label', {}, field('input', 'mw', { type: 'radio', name: 'mw', value: id }, null), ' ', h('b', {}, `${label(S, id)}'s build`)), ' ', scoreSel(id),
+          S.builds && S.builds[id] ? h('div', { class: 'note path' }, S.builds[id].folder) : null))),
+        field('input', 'mwwhy', { type: 'text', placeholder: 'Why the winner, in a line (optional)', 'aria-label': 'Why this one' }, ''),
         h('div', { class: 'actions' },
-          h('button', { class: 'go', 'data-f': 'mwsave', onclick: () => { const v = (runRoot.querySelector('input[name=mw]:checked') || {}).value; v ? saveHuman(S, { winner: { agent: v, why: drafts.get('mwwhy') || '' } }, msg) : (msg.textContent = 'Pick one build.'); } }, 'This one wins'),
-          h('button', { 'data-f': 'mwskip', onclick: () => saveHuman(S, { winner: { skip: true } }, msg) }, 'Let the agents\' vote decide'), msg));
+          h('button', { class: 'go', 'data-f': 'mwsave', onclick: () => { const v = (runRoot.querySelector('input[name=mw]:checked') || {}).value; v ? send({ winner: { agent: v, why: drafts.get('mwwhy') || '' } }) : (msg.textContent = 'Pick one build.'); } }, 'This one wins'),
+          h('button', { 'data-f': 'mwskip', onclick: () => send({ winner: { skip: true } }) }, 'Let the agents\' vote decide'), msg));
     }
     return null;
   }
@@ -982,7 +994,8 @@
       kids.push(sec('review', 'Review', 'each agent reviewed the others\' builds without names, like a code review; ✓ marks the changes each builder chose to make',
         S.refine_skipped ? h('p', { class: 'note' }, 'Skipped: ' + S.refine_skipped + '.') : hideReviews ? hidden('reviews') : reviewGrid(S)));
       if (S.refined) kids.push(sec('refine', 'Refine', `each builder read the reviews and decided which changes to make, in its own branch · ${S.build_minutes} minutes each`, refineGrid(S)));
-      if (S.final_votes) kids.push(sec('final', 'Final vote', 'each agent scored the others\' refined builds from 1 to 10, without names; never its own', finalTable(S), myFinal(S)));
+      if (S.final_votes) kids.push(sec('final', 'Final vote', 'each agent scored the others\' refined builds from 1 to 10, without names; never its own',
+        pickNow(S) ? h('p', { class: 'note' }, 'The agents\' scores are hidden until you pick the winner (or let their vote decide), so that your vote is your own.') : finalTable(S), myFinal(S)));
     }
 
     if (!blind) kids.push(ratings(S));

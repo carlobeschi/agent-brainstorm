@@ -52,7 +52,7 @@ The agents that are not installed are greyed out. Click **Test the agents first*
 | **Agents may stop and ask me for help at any step** | An agent with a doubt stops and asks you. A box appears at the top of the page, and the agent's step starts again with your answer (at most twice per step). |
 | **Review and refine the builds** | On by default. After the build: the reviews, then each builder refines its build, then the final vote. Off: the run ends after the build. |
 | **I review the builds too** | The run waits for your review (what works, problems, changes you suggest, for each build). The builders see your suggestions marked as yours. The agents' reviews stay hidden until you have sent yours. |
-| **Who picks the winner?** | The agents' final vote, or you: the run waits after their vote for your pick. |
+| **Who picks the winner?** | The agents' final vote, or you: the run waits after their vote for your pick, and you can score the refined builds too. Their scores stay hidden until you have picked. |
 | **Pick blind** | Hides authors, votes and builds until you have picked your own favourite ideas and said why (or skipped). Your pick is saved with the run; if you decide what gets built, it is your choice. |
 
 ## What you see, and what is saved
