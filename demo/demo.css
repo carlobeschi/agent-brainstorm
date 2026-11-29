@@ -16,5 +16,6 @@
   .replaybar button { padding:5px 12px; font-size:13px; }
   .replaybar[hidden] { display:none; }
   body:has(.replaybar:not([hidden])) main { padding-bottom:60px; }
-  /* In the replay nothing can be changed: hide the controls that would act on a run. */
-  .runhead .stop, .asks textarea, .asks .actions, #sec-rate, .sec.blind .actions { display:none !important; }
+  /* The replay is read-only: page.js draws no control that acts on a run (DEMO.readonly).
+     The file drawer stops above the replay bar. */
+  body:has(.replaybar:not([hidden])) .drawer { bottom:48px; }

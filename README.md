@@ -34,6 +34,8 @@ The agents that are not installed are greyed out. Click **Test the agents first*
 
 ## The form
 
+The form shows only what every run needs: an example to start from, the problem, the context, the agents, and **Start**. A line above Start lists the steps the run will take. Everything else is in one **Customize run** panel, in three groups: *The steps* (brief, research, sizes, criteria, round 2), *Where you step in* (all off by default) and *Prompts*. While it is closed, the panel lists each setting that differs from the default. Choosing an example sets everything in the panel back to its default first, and **Back to the defaults** does the same. The page remembers whether you left the panel open.
+
 | Setting | What it does |
 |---|---|
 | **Start from an example** | Fills in the form with one of six ready-made software scenarios (below). |
@@ -41,7 +43,7 @@ The agents that are not installed are greyed out. Click **Test the agents first*
 | **Who writes the brief?** | You (what you typed is the problem), or one of the agents, from what you typed as a short goal. |
 | **Context** | A folder on your computer or a git link. The agents read it; each builds on its own copy, and the original is never changed. Leave empty for no material. |
 | **Agents** | Who takes part (at least two, since nobody scores its own ideas). |
-| **Me too: I propose ideas alongside the agents** | You write as many ideas as each agent, while they write theirs. The run waits for yours. The agents are told that the person proposes ideas too, and score yours like the others, without knowing which they are. Their ideas stay hidden on the page until you have sent yours. |
+| **I propose ideas alongside the agents** | You write as many ideas as each agent, while they write theirs. The run waits for yours. The agents are told that the person proposes ideas too, and score yours like the others, without knowing which they are. Their ideas stay hidden on the page until you have sent yours. |
 | **Research first?** | No; yes and everyone reads everyone's findings (without names); or yes and each keeps its own. Research is read-only. Agents whose research command allows it may search and read the web. |
 | **Voting criteria** | Optional, one per line. Each agent then scores every idea on each criterion, with a sentence why, and an idea's score is their average. |
 | **Instructions written by** | Who wrote the prompts for every step (see *Whose words?* below). |
@@ -50,23 +52,29 @@ The agents that are not installed are greyed out. Click **Test the agents first*
 | **Who decides what gets built?** | The agents' vote, or you: the run waits after the vote until you choose (or hand it back to the vote). |
 | **Agents may ask me questions before they start** | After the brief, each agent may ask you up to three questions. The run waits for your answers; every agent then sees all of them, without names. |
 | **Agents may stop and ask me for help at any step** | An agent with a doubt stops and asks you. A box appears at the top of the page, and the agent's step starts again with your answer (at most twice per step). |
-| **Review and refine the builds** | On by default. After the build: the reviews, then each builder refines its build, then the final vote. Off: the run ends after the build. |
+| **Round 2: review and refine the builds** | On by default. After the build: the reviews, then each builder refines its build, then the final vote. Off: the run ends after the build. |
 | **I review the builds too** | The run waits for your review (what works, problems, changes you suggest, for each build). The builders see your suggestions marked as yours. The agents' reviews stay hidden until you have sent yours. |
 | **Who picks the winner?** | The agents' final vote, or you: the run waits after their vote for your pick, and you can score the refined builds too. Their scores stay hidden until you have picked. |
 | **Pick blind** | Hides authors, votes and builds until you have picked your own favourite ideas and said why (or skipped). Your pick is saved with the run; if you decide what gets built, it is your choice. |
 
 ## What you see, and what is saved
 
-- **Progress** at the top: each phase with its counts, a line per agent saying what it is doing, and its last line of output. Each agent's *room* is shown too: whether it had the web, could edit files, could run commands, and any step that failed or had to be retried. Agents with different tools are working in different rooms, which limits what a run says about the models themselves.
-- **The result** first: the winning build (when there is a second round), a line for each step of the run with a link to it, the winning ideas, and what each agent built. The page then shows round 1 (ideas, vote, build) and round 2 (review, refine, final vote).
+The run page has a small summary that stays at the top: the title, one status line, the steps as pills (each opens its step), any questions waiting for you, and four views.
+
+- **Now** (while the run goes on): a line per agent saying what it is doing, with its last line of output, and the detail of the step under way. Each agent's *room* is shown too: whether it had the web, could edit files, could run commands, and any step that failed or had to be retried. Agents with different tools are working in different rooms, which limits what a run says about the models themselves.
+- **Your turn** (when you take part): everything you do, in one place. That means your ideas, your pick or choice, your review, your pick of the winner, and at the end **Your look at the results**, with a list of what you have sent. When the run starts to wait for you, this view opens by itself and its tab shows a ●.
+- **Result** (where a finished run opens): the winning build (when there is a second round), the winning ideas, what each agent built, your pick next to theirs, and how each agent worked. At the end, the agents' rooms fold away; retries and failures stay in view.
+- **Steps**: a list of the steps, grouped into round 1 and round 2, with one line each on how it went. Pick one to see only its detail:
 - **Research**: findings with their sources and the surprise.
-- **Ideas**, with their length in words.
+- **Ideas**, with their length in words (yours too, if you played along).
 - **Vote**: every score and reason, the plain average and an *adjusted* average. Nobody scores its own ideas, so each author is judged by a different panel, and a generous voter lifts only the others. The adjusted score takes out each voter's own mean. The cut uses the plain average, ties broken by lot.
 - **Build**: each agent's report (what it built, how to see it, what it left out), the files it changed (open them, or compare the same file across two agents) and the whole patch.
 - **Review**: for each build, what each reviewer said and every suggested change, marked *taken* or *left* by its builder.
 - **Refine**: what each builder changed, the suggestions it left out and why, its files and the patch of this round.
 - **Final vote**: every score and reason for the refined builds, and your own scores, kept apart.
-- **Your look at the results**: score each winning idea apart from each agent's execution of it. Also note whether each build report matches what you found ("claims more", "claims less"): a gap, not a verdict, since the agent may not have noticed.
+- **Your look at the results** (in Your turn): one form to score each winning idea apart from each agent's execution of it (the refined builds, when there was a second round). Also note whether each build report matches what you found ("claims more", "claims less"): a gap, not a verdict, since the agent may not have noticed.
+
+Files open in a drawer over the page, two side by side; **Esc** closes it. The online demo replays runs through the same page, read-only: it has no Your turn view, no forms and no stop button, and it covers round 2 too.
 
 Each run is a folder in `~/.agent-brainstorm/runs/<date>-<words>/`:
 

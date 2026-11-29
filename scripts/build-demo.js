@@ -38,9 +38,12 @@ const runs = cfg.runs.map((r, k) => {
   for (const st of Object.values(S.steps || {})) if (st.live) st.live = { out: '', err: '' };
   const files = {};
   const add = (key, file) => { if (fs.existsSync(file) && fs.statSync(file).size <= MAX_FILE) { const t = fs.readFileSync(file, 'utf8'); if (!t.includes('\0')) files[key] = clean(t); } };
+  // The files the page links to: each build, and round 2's refinements (the same folder, refined since).
   for (const a of S.agents) {
     add(`patches/${a.id}.patch`, path.join(dir, 'patches', `${a.id}.patch`));
-    for (const f of ((S.builds || {})[a.id] || { files: [] }).files) add(`build/${a.id}/${f.path}`, path.join(dir, 'build', a.id, f.path));
+    add(`patches/${a.id}.refine.patch`, path.join(dir, 'patches', `${a.id}.refine.patch`));
+    const changed = [...((S.builds || {})[a.id] || { files: [] }).files, ...((S.refined || {})[a.id] || { files: [] }).files];
+    for (const f of changed) add(`build/${a.id}/${f.path}`, path.join(dir, 'build', a.id, f.path));
   }
   const slides = r.slides.map(s => {
     if (!s.image) return s;
