@@ -606,8 +606,8 @@
     if (viewName === 'steps') chooseStep(S, prog);
     const body = viewName === 'now' ? nowView(S, prog) : viewName === 'turn' ? turnView(S) : viewName === 'result' ? resultView(S, prog) : stepsView(S, prog);
     const bar = runBar(S, prog, tabs);
-    runRoot.replaceChildren(head(S), bar, asksBox(S),
-      h('div', { class: 'viewbody v-' + viewName, id: 'runview', role: 'tabpanel', 'aria-label': VIEWS[viewName] }, body));
+    runRoot.replaceChildren(...[head(S), bar, asksBox(S),
+      h('div', { class: 'viewbody v-' + viewName, id: 'runview', role: 'tabpanel', 'aria-label': VIEWS[viewName] }, body)].filter(Boolean));
     barHeight();
 
     // Screen readers hear about phase changes only (a stable region, outside the redraw).
@@ -1023,7 +1023,8 @@
           h('button', { 'data-f': 'mrskip', onclick: () => saveHuman(S, { review: { skip: true } }, msg) }, 'Skip: the agents\' reviews are enough'), msg));
     }
     if (pickNow(S)) {
-      const ids = S.final_ranking.map(r => r.agent);
+      // In the agents' order, not the ranking: the order must not give their vote away.
+      const ids = S.agents.map(a => a.id).filter(id => S.final_ranking.some(r => r.agent === id));
       const scoreSel = id => field('select', `mw:s:${id}`, { 'aria-label': `${label(S, id)}'s build: your score` }, '', h('option', { value: '' }, 'score –'), Array.from({ length: 10 }, (_, k) => h('option', { value: String(k + 1) }, String(k + 1))));
       const send = async body => {
         const sc = Object.fromEntries(ids.map(id => [id, { score: drafts.get(`mw:s:${id}`) || '', note: '' }]));
@@ -1033,8 +1034,8 @@
         } catch (e) { msg.textContent = e.message; }
       };
       return box('sec-mywinner', 'Your final vote', 'open each refined build, score it if you like, and pick the winner; the agents\' scores appear after you pick',
-        h('div', { class: 'picks' }, ids.map(id => h('div', { class: 'idea pick' },
-          h('label', {}, field('input', 'mw', { type: 'radio', name: 'mw', value: id }, null), ' ', h('b', {}, `${label(S, id)}'s build`)), ' ', scoreSel(id),
+        h('div', { class: 'picks' }, ids.map(id => h('div', { class: 'pickrow' },
+          h('label', { class: 'pickname' }, field('input', 'mw', { type: 'radio', name: 'mw', value: id }, null), ' ', h('b', {}, `${label(S, id)}'s build`)), ' ', scoreSel(id),
           ' ', h('button', { class: 'link', 'data-f': 'mw:see:' + id, onclick: () => go('steps', 'refine', 'rf-' + id) }, 'what it changed'),
           S.builds && S.builds[id] ? h('div', { class: 'note path' }, S.builds[id].folder) : null))),
         field('input', 'mwwhy', { type: 'text', placeholder: 'Why the winner, in a line (optional)', 'aria-label': 'Why this one' }, ''),
