@@ -10,10 +10,24 @@
 //           "own": each sees only its own (to compare the two).
 //   ideas   every agent proposes N ideas, alone, after reading the context
 //           folder if there is one, and the research notes it may see.
+//           With "play", the person proposes ideas too, at the same time; the
+//           agents are told so, and vote on them like on the others.
 //   vote    every agent scores the other agents' ideas from 1 to 10, without
 //           names and in its own shuffled order; it never sees its own.
 //   build   every agent develops the top K ideas, alone, in its own git branch
 //           (brainstorm/<agent>) of a copy of the context, and says what it did.
+//
+// Then a second round on the builds (on unless "refine" is off):
+//
+//   review  every agent reviews the other agents' builds (copies, without names,
+//           in a shuffled order), like a code review: what works, what doesn't,
+//           and up to 5 changes for each. With "review_by_me", the person
+//           reviews them too, and the run waits for it.
+//   refine  every builder reads the reviews and decides which changes to make,
+//           in its own branch, and says which it took and which it left.
+//   final   every agent scores the other agents' refined builds, without names.
+//           The best average wins; with "final_decide: me", the person picks the
+//           winner after seeing the scores. The person's own scores are kept apart.
 //
 // Agents read files to propose and vote, and also edit them to build, only in
 // their own folder inside the run folder (commands in app/agents.json).
@@ -27,7 +41,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, execFileSync } = require('child_process');
-const { agentEnv, fill, stamp, killTree, stripAnsi, refuseLoose, parseIdeas, parseScores, tally, ballot, anonymise } = require('./common');
+const { agentEnv, fill, stamp, killTree, stripAnsi, refuseLoose, parseIdeas, parseScores, tally, ballot, shuffled, anonymise } = require('./common');
 
 // Your own settings live in ~/.agent-brainstorm (BRAINSTORM_HOME): agents.json, instructions/, runs/.
 const HOME = () => process.env.BRAINSTORM_HOME || path.join(os.homedir(), '.agent-brainstorm');
@@ -35,7 +49,7 @@ const AGENTS_FILE = () => process.env.BRAINSTORM_AGENTS
   || [path.join(HOME(), 'agents.json')].find(f => fs.existsSync(f))
   || path.join(__dirname, 'agents.json');
 
-const PHASES = ['research', 'ideas', 'vote', 'build'];
+const PHASES = ['research', 'ideas', 'vote', 'build', 'review', 'refine', 'final'];
 const MAX_REPLY = 200000;
 
 // ---- Agents ----
@@ -218,7 +232,7 @@ function notesFor(S, agentId, seed) {
 
 function ideasPrompt(S, agentId = '', seed = '') {
   const c = custom(S, 'ideas', { problem: S.problem, agents: S.agents.length, context: contextFact(S), notes: notesText(S, agentId, seed), ideas_per_agent: S.ideas_per_agent, top: S.top });
-  if (c) return c;
+  if (c) return S.play ? `${c}\n\nThe person following this run is proposing ideas too, at the same time.` : c;
   return [
     `You are one of ${S.agents.length} AI agents, possibly from different AI labs, asked to explore a problem together.`,
     '', 'THE PROBLEM', S.problem, '',
@@ -226,7 +240,8 @@ function ideasPrompt(S, agentId = '', seed = '') {
     '',
     ...notesFor(S, agentId, seed),
     `Propose exactly ${S.ideas_per_agent} distinct idea${S.ideas_per_agent > 1 ? 's' : ''}. Each should address the problem well, and be something one AI agent can develop in one session by working on files in a folder (a prototype, a change to the material, a document, code), with no network.`,
-    `Afterwards every agent will score every other agent's ideas, without knowing who proposed them, and the ${S.top} best will be developed by every agent, each on its own.`,
+    ...(S.play ? ['The person following this run is proposing ideas too, at the same time.'] : []),
+    `Afterwards every agent will score every other ${S.play ? 'participant\'s' : 'agent\'s'} ideas, without knowing who proposed them, and the ${S.top} best will be developed by every agent, each on its own.`,
     '',
     'Write each idea exactly like this, and nothing else:',
     'IDEA: a short title',
@@ -323,13 +338,13 @@ function votePrompt(S, shown) {
   const c = custom(S, 'vote', { problem: S.problem, context: contextFact(S), count: shown.length, top: S.top,
     ideas: shown.map((i, k) => `I${k + 1}. ${anonymise(i.title)}\n    What: ${anonymise(i.what)}\n    Why: ${anonymise(i.why)}`).join('\n'),
     criteria: S.criteria && S.criteria.length ? S.criteria.map((c, k) => `C${k + 1}. ${c}`).join('\n') : 'none: give each idea one overall score' });
-  if (c) return c;
+  if (c) return S.play ? `${c}\n\nSome of these ideas come from the person following this run, who proposed ideas too.` : c;
   return [
     'You are one of several AI agents, possibly from different AI labs, exploring a problem together.',
     '', 'THE PROBLEM', S.problem, '',
     contextLine(S, 'current folder'),
     '',
-    `Here are ${shown.length} ideas from the other agents (none of them is yours). They are shown without names and in a random order.`,
+    `Here are ${shown.length} ideas from the other ${S.play ? 'participants: the other agents and the person following this run' : 'agents'} (none of them is yours). They are shown without names and in a random order.`,
     '',
     ...shown.map((i, k) => `I${k + 1}. ${anonymise(i.title)}\n    What: ${anonymise(i.what)}\n    Why: ${anonymise(i.why)}`),
     '',
@@ -396,6 +411,117 @@ function buildPrompt(S, winners, canRun, agentId = '', seed = '') {
   ].join('\n');
 }
 
+// ---- The second round: review, refine, final vote ----
+
+const MAX_SUGGEST = 5;
+const ideasList = winners => winners.map((i, k) => `${k + 1}. ${i.title}\n   What: ${i.what}`);
+
+function reviewPrompt(S, winners, count) {
+  return [
+    'You are one of several AI agents, possibly from different AI labs, exploring a problem together.',
+    '', 'THE PROBLEM', S.problem, '',
+    `In a vote among the agents, ${winners.length > 1 ? 'these ideas' : 'this idea'} came top, and every agent built ${winners.length > 1 ? 'them' : 'it'}, each on its own:`,
+    ...ideasList(winners),
+    '',
+    `The current folder holds ${count === 1 ? 'one of those builds' : `${count} of those builds`}, made by the other agents (yours is not here), in ${count === 1 ? 'the folder build-1' : `the folders build-1 to build-${count}`}. They are shown without names, in a random order.`,
+    'Review each build as you would review a colleague\'s work before it ships: open the files, read the code, and check whether it does what the idea asks and whether it would work for the people it is for. You cannot change anything.',
+    `Then suggest changes the builder could make in one more session: concrete, one change per line, the most useful first, at most ${MAX_SUGGEST} for each build. The builder will read your review without knowing who wrote it.`,
+    '',
+    'Reply exactly like this, and nothing else:',
+    'BUILD 1',
+    'WORKS: what works well, in one or two sentences',
+    'PROBLEMS: bugs, gaps, what is hard to use, in one to three sentences',
+    'SUGGEST: one concrete change, in one sentence',
+    'SUGGEST: another change',
+    '(then BUILD 2, and so on, for each build)',
+  ].join('\n');
+}
+
+// "BUILD 2" then WORKS:, PROBLEMS: and SUGGEST: lines. Lines that follow a field without a label of their own belong to it.
+function parseReviews(text, count) {
+  const out = {};
+  let cur = null, last = null;
+  for (const raw of String(text).split('\n')) {
+    const line = raw.replace(/\*\*/g, '');
+    const b = /^[\s>#*_-]*BUILD[\s-]*(\d+)\b\s*[:.]?\s*$/i.exec(line);
+    if (b) { const n = Number(b[1]); cur = n >= 1 && n <= count && !(n in out) ? (out[n] = { works: '', problems: '', suggestions: [] }) : null; last = null; continue; }
+    if (!cur) continue;
+    const f = /^[\s>*_-]*(WORKS|PROBLEMS|SUGGEST(?:ION)?)\s*\d*\s*[:\-–]\s*(.*)$/i.exec(line);
+    if (f) {
+      const k = f[1].toUpperCase(), v = f[2].trim();
+      if (k === 'WORKS') { cur.works = v; last = 'works'; }
+      else if (k === 'PROBLEMS') { cur.problems = v; last = 'problems'; }
+      else if (v && cur.suggestions.length < MAX_SUGGEST) { cur.suggestions.push(v); last = 'suggest'; }
+      else last = null;
+      continue;
+    }
+    const more = line.trim();
+    if (!more || !last) continue;
+    if (last === 'suggest') cur.suggestions[cur.suggestions.length - 1] += ' ' + more; else cur[last] += (cur[last] ? ' ' : '') + more;
+  }
+  return out;
+}
+
+function refinePrompt(S, winners, canRun, reviews, list, mine) {
+  return [
+    'You are one of several AI agents, possibly from different AI labs, exploring a problem together.',
+    '', 'THE PROBLEM', S.problem, '',
+    `Earlier in this run you built ${winners.length > 1 ? 'these ideas' : 'this idea'}, in the current folder (your own git branch; your work is there as you left it):`,
+    ...ideasList(winners),
+    '',
+    'Then the other agents reviewed your build, without knowing who made it. What they said:',
+    ...reviews.map((r, k) => `--- Review ${k + 1} ---\nWorks: ${r.works || '(nothing said)'}\nProblems: ${r.problems || '(nothing said)'}`),
+    '',
+    ...(mine ? ['', 'The person following this run also reviewed your build:', `Works: ${mine.works || '(nothing said)'}`, `Problems: ${mine.problems || '(nothing said)'}`] : []),
+    '',
+    list.length ? `Here are all the suggested changes${list.some(x => x.reviewer === 'you') ? ' (the person\'s are marked)' : ''}. Decide which to make: take what makes the build better for the people it is for, and leave what you disagree with or what would make it worse.` : 'Nobody suggested a change. Fix what the reviews show is broken, if anything.',
+    ...list.map((x, k) => `S${k + 1}. ${x.text}${x.reviewer === 'you' ? ' (from the person)' : ''}`),
+    '',
+    'Rules:',
+    '- Work only on files in this folder. No network, nothing installed.',
+    '- Update BRAINSTORM.md: say what you changed in this round.',
+    canRun ? '- You can run commands in this folder, with no network.' : '- You cannot run commands, so read carefully before you change things.',
+    '',
+    'When you are done, reply with:',
+    'WHAT I CHANGED: a few sentences',
+    'TOOK: the numbers of the suggestions you made, like S1, S3 (or "none")',
+    'LEFT: the numbers you did not make, each with a reason in a few words (or "none")',
+    'NOT DONE: anything you left out, or "nothing"',
+  ].join('\n');
+}
+// "TOOK: S1, S3" -> [1, 3]
+const tookOf = text => { const m = /^[\s>*_-]*TOOK\s*[:\-–]\s*(.*)$/im.exec(String(text || '')); return m ? [...new Set((m[1].match(/\d+/g) || []).map(Number))] : []; };
+
+function finalPrompt(S, winners, count) {
+  return [
+    'You are one of several AI agents, possibly from different AI labs, exploring a problem together.',
+    '', 'THE PROBLEM', S.problem, '',
+    `Every agent built ${winners.length > 1 ? 'these ideas' : 'this idea'}, then improved its build after the others reviewed it:`,
+    ...ideasList(winners),
+    '',
+    `The current folder holds the improved builds of the other agents (yours is not here), in ${count === 1 ? 'the folder build-1' : `the folders build-1 to build-${count}`}, without names and in a random order.`,
+    'Open each one and score it from 1 (poor) to 10 (excellent): does it develop the idea well, does it work, and is it good for the people it is for. You cannot change anything.',
+    '',
+    'Reply with one line per build and nothing else, like this:',
+    'B1: 7 - why, in one sentence',
+  ].join('\n');
+}
+
+// A copy of a build for others to read: no git history, and agent names taken out of small text files.
+function snapshot(src, dest) {
+  fs.cpSync(src, dest, { recursive: true, dereference: false, filter: f => !SKIP.has(path.basename(f)) && !fs.lstatSync(f).isSymbolicLink() });
+  const walk = d => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const f = path.join(d, e.name);
+      if (e.isDirectory()) { walk(f); continue; }
+      if (!e.isFile() || fs.statSync(f).size > 200 * 1024) continue;
+      const t = fs.readFileSync(f, 'utf8');
+      if (!t.includes('\0')) { const a = anonymise(t); if (a !== t) fs.writeFileSync(f, a); }
+    }
+  };
+  walk(dest);
+}
+
 // ---- The context: a copy every agent reads, and builds on in its own branch ----
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -447,7 +573,7 @@ const slug = s => String(s).toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g,
 
 class Run {
   /**
-   * @param {{ problem: string, brief_by?: string, decide?: string, ask?: boolean, help?: boolean, context?: string, agents: any[], ideas_per_agent: number, top: number, build_minutes?: number, read_minutes?: number, research?: string, criteria?: string[], instructions?: string, max_words?: number, blind?: boolean, example?: string, out: string, seed?: string }} o
+   * @param {{ problem: string, brief_by?: string, decide?: string, play?: boolean, refine?: boolean, review_by_me?: boolean, final_decide?: string, ask?: boolean, help?: boolean, context?: string, agents: any[], ideas_per_agent: number, top: number, build_minutes?: number, read_minutes?: number, research?: string, criteria?: string[], instructions?: string, max_words?: number, blind?: boolean, example?: string, out: string, seed?: string }} o
    */
   constructor(o) {
     const ctx = resolveContext(o.context);
@@ -463,12 +589,15 @@ class Run {
       agents: o.agents.map(a => ({ id: a.id, label: a.label, model: a.model || null, web: !!a.web, can_run: !!a.can_run, clean_home: !!a.clean_home })),
       ideas_per_agent: o.ideas_per_agent, top: o.top, max_words: o.max_words || 0, example: o.example || null,
       // The person's own look: a blind pick before the votes are shown, and ratings after the builds.
-      human: { blind: !!o.blind, pick: null, ratings: null },
+      human: { blind: !!o.blind, pick: null, ratings: null, ideas: null, review: null, final: null, winner: null },
       // Where the person steps in. brief_by: an agent writes the full brief from the person's one-line goal
       // (kept in "goal"). decide: "agents" (their vote picks what is built) or "me" (the run waits for the person).
       // ask: each agent may ask the person questions before the work starts. help: an agent may stop
       // at any step to ask for help. Every question and answer is kept in "questions".
-      ask: !!o.ask, help: !!o.help, questions: [],
+      ask: !!o.ask, help: !!o.help, play: !!o.play, questions: [],
+      // A second round on the builds: review (the agents, and the person if review_by_me), refine (each builder picks the changes), a final vote.
+      refine: o.refine !== false, review_by_me: !!o.review_by_me, final_decide: o.final_decide === 'me' ? 'me' : 'agents',
+      reviews: null, suggestions: null, refined: null, final_votes: null, final_ranking: null, final_winner: null, final_winner_by: null,
       goal: null, brief_by: o.brief_by || null, decide: o.decide === 'me' ? 'me' : 'agents', winners_by: null, agents_winners: null,
       instructions: 'claude', instruction_set: null,
       criteria: (o.criteria || []).map(c => String(c).trim()).filter(Boolean).slice(0, 6),
@@ -497,6 +626,9 @@ class Run {
     for (const resolve of this.waiting.values()) resolve('');
     this.waiting.clear();
     if (this.chosen) this.chosen();
+    if (this.waitIdeas) this.waitIdeas();
+    if (this.waitReview) this.waitReview();
+    if (this.waitWinner) this.waitWinner();
     for (const c of this.children) killTree(c);
   }
 
@@ -642,6 +774,17 @@ class Run {
     const ideas = [];
     A.forEach((a, k) => parseIdeas(replies[k] || '').slice(0, S.ideas_per_agent)
       .forEach((i, j) => ideas.push({ key: ideas.length, id: `${a.id}-${j + 1}`, agent: a.id, lab: a.id, ...i, words: wordsOf(i) })));
+    // The person as a player (play): the run waits for their ideas, unless they sent them already or skip.
+    if (S.play) {
+      if (!(S.human && S.human.ideas)) {
+        S.waiting_for = 'your ideas'; this.save();
+        await new Promise(resolve => { this.waitIdeas = resolve; });
+        this.waitIdeas = null;
+        S.waiting_for = null;
+        if (this.stopped) return;
+      }
+      ((S.human.ideas || {}).list || []).forEach((i, j) => ideas.push({ key: ideas.length, id: `you-${j + 1}`, agent: 'you', lab: 'you', ...i, words: wordsOf(i) }));
+    }
     S.ideas = ideas;
     this.save();
     if (ideas.length < S.top) throw new Error(`only ${ideas.length} idea(s) came back, fewer than the ${S.top} to carry forward`);
@@ -696,9 +839,110 @@ class Run {
       const stat = git(wt, 'diff', '--numstat', base, 'HEAD').split('\n').filter(Boolean).map(s => s.split('\t'));
       const files = stat.map(r => ({ path: r[2], added: Number(r[0]) || 0, removed: Number(r[1]) || 0 }));
       fs.writeFileSync(path.join(this.dir, 'patches', `${a.id}.patch`), files.length ? git(wt, 'format-patch', '--stdout', `${base}..HEAD`) : '');
-      S.builds[a.id] = { ok: text != null, report: text || '', files, folder: wt, branch: `brainstorm/${a.id}` };
+      S.builds[a.id] = { ok: text != null, report: text || '', files, folder: wt, branch: `brainstorm/${a.id}`, commit: git(wt, 'rev-parse', 'HEAD') };
       this.save();
     }));
+    if (this.stopped || !S.refine) return;
+    await this.secondRound(winners);
+  }
+
+  // Review, refine, final vote: the builds get a second pass, like the ideas got a vote.
+  async secondRound(winners) {
+    const S = this.S, A = this.agents, readMs = S.read_minutes * 60000;
+    const built = A.filter(a => S.builds[a.id] && S.builds[a.id].files.length);
+    if (built.length < 2) { S.refine_skipped = 'fewer than two agents built something, so there is nothing to review'; this.save(); return; }
+    const copies = (kind, who, list) => {
+      const d = path.join(this.dir, kind, who);
+      fs.rmSync(d, { recursive: true, force: true });
+      fs.mkdirSync(d, { recursive: true });
+      list.forEach((b, k) => snapshot(path.join(this.dir, 'build', b.lab), path.join(d, `build-${k + 1}`)));
+      return d;
+    };
+    const items = built.map(a => ({ key: a.id, lab: a.id, id: a.id }));
+
+    // 4. Review: each agent reads the others' builds and suggests changes.
+    S.phase = 'review'; S.reviews = {}; S.review_ballots = {}; this.save();
+    await Promise.all(A.map(async a => {
+      const shown = ballot(items, a.id, `${this.seed}:review`);
+      if (!shown.length) return;
+      S.review_ballots[a.id] = shown.map(b => b.id);
+      const dir = copies('review', a.id, shown);
+      const text = await this.step(`review/${a.id}`, a, 'read', reviewPrompt(S, winners, shown.length), dir, readMs);
+      const got = parseReviews(text || '', shown.length);
+      for (const [n, r] of Object.entries(got)) (S.reviews[shown[Number(n) - 1].id] = S.reviews[shown[Number(n) - 1].id] || {})[a.id] = r;
+    }));
+    if (this.stopped) return;
+    // The person's review (review_by_me): the run waits until they send it or skip.
+    if (S.review_by_me && !(S.human && S.human.review)) {
+      S.phase = 'review'; S.waiting_for = 'your review'; this.save();
+      await new Promise(resolve => { this.waitReview = resolve; });
+      this.waitReview = null;
+      S.waiting_for = null;
+      if (this.stopped) return;
+    }
+    const mine = S.human && S.human.review && !S.human.review.skipped ? S.human.review.builds || {} : {};
+    // Every suggestion for each builder: the agents' in a shuffled order, without names, then the person's.
+    S.suggestions = {};
+    for (const b of built) {
+      const by = S.reviews[b.id] || {};
+      S.suggestions[b.id] = [
+        ...shuffled(Object.keys(by).map(r => ({ id: r })), `${this.seed}:sugg:${b.id}`)
+          .flatMap(({ id: r }) => by[r].suggestions.map((t, k) => ({ id: `${b.id}/${r}/${k + 1}`, reviewer: r, text: t }))),
+        ...((mine[b.id] || {}).suggestions || []).map((t, k) => ({ id: `${b.id}/you/${k + 1}`, reviewer: 'you', text: t })),
+      ];
+    }
+    this.save();
+
+    // 5. Refine: each builder decides which changes to make, in its own branch.
+    S.phase = 'refine'; S.refined = {}; this.save();
+    await Promise.all(built.map(async a => {
+      const b = S.builds[a.id], wt = b.folder;
+      const reviews = shuffled(Object.entries(S.reviews[a.id] || {}).map(([id, r]) => ({ id, ...r })), `${this.seed}:rev:${a.id}`)
+        .map(r => ({ works: anonymise(r.works), problems: anonymise(r.problems) }));
+      const list = (S.suggestions[a.id] || []).map(x => ({ ...x, text: x.reviewer === 'you' ? x.text : anonymise(x.text) }));
+      const me = mine[a.id] && (mine[a.id].works || mine[a.id].problems) ? mine[a.id] : null;
+      const text = await this.step(`refine/${a.id}`, a, 'build', refinePrompt(S, winners, !!a.can_run, reviews, list, me), wt, S.build_minutes * 60000);
+      git(wt, 'add', '-A');
+      if (git(wt, 'status', '--porcelain')) git(wt, ...BOT, 'commit', '-q', '-m', `brainstorm: ${a.label} refines its build after the reviews`);
+      const stat = git(wt, 'diff', '--numstat', b.commit, 'HEAD').split('\n').filter(Boolean).map(s => s.split('\t'));
+      const files = stat.map(r => ({ path: r[2], added: Number(r[0]) || 0, removed: Number(r[1]) || 0 }));
+      fs.writeFileSync(path.join(this.dir, 'patches', `${a.id}.refine.patch`), files.length ? git(wt, 'format-patch', '--stdout', `${b.commit}..HEAD`) : '');
+      const took = tookOf(text).filter(n => n >= 1 && n <= list.length).map(n => list[n - 1].id);
+      S.refined[a.id] = { ok: text != null, report: text || '', files, took, suggestions: list.map(x => x.id) };
+      this.save();
+    }));
+    if (this.stopped) return;
+
+    // 6. Final vote: each agent scores the others' refined builds, without names.
+    S.phase = 'final'; S.final_votes = {}; S.final_ballots = {}; this.save();
+    await Promise.all(A.map(async a => {
+      const shown = ballot(items, a.id, `${this.seed}:final`);
+      if (!shown.length) return;
+      S.final_ballots[a.id] = shown.map(b => b.id);
+      const dir = copies('final', a.id, shown);
+      const text = await this.step(`final/${a.id}`, a, 'read', finalPrompt(S, winners, shown.length), dir, readMs);
+      const got = parseScores(text || '', 'B', shown.length);
+      S.final_votes[a.id] = Object.fromEntries(Object.entries(got).map(([n, s]) => [shown[Number(n) - 1].id, s]));
+    }));
+    if (this.stopped) return;
+    S.final_ranking = tally(shuffled(items, `${this.seed}:final-ties`), S.final_votes).map(r => ({ agent: r.id, mean: r.mean, n: r.n, by: r.by }));
+    S.final_winner = S.final_ranking[0] && S.final_ranking[0].n ? S.final_ranking[0].agent : null;
+    S.final_tie = S.final_ranking.length > 1 && S.final_ranking[0].mean != null && S.final_ranking[0].mean === S.final_ranking[1].mean && S.final_ranking[0].n === S.final_ranking[1].n;
+    S.final_winner_by = 'agents';
+    this.save();
+    // The person picks the winner (final_decide: "me"), after seeing the scores.
+    if (S.final_decide === 'me') {
+      if (!(S.human && S.human.winner)) {
+        S.waiting_for = 'your pick of the winner'; this.save();
+        await new Promise(resolve => { this.waitWinner = resolve; });
+        this.waitWinner = null;
+        S.waiting_for = null;
+        if (this.stopped) return;
+      }
+      const w = S.human.winner;
+      if (w && !w.skipped) { S.agents_final_winner = S.final_winner; S.final_winner = w.agent; S.final_winner_by = 'you'; }
+      this.save();
+    }
   }
 }
 
@@ -762,6 +1006,50 @@ function setHuman(S, b) {
     S.human.pick = { ids, why: note(b.pick.why), at, votes_seen: !S.human.blind && !!S.ranking, phase: S.phase };
     return null;
   }
+  if (b.ideas) {
+    if (!S.play) return 'This run has no human player.';
+    if (S.ideas) return 'The ideas are already in the vote.';
+    if (S.human.ideas) return 'Your ideas are already saved.';
+    if (b.ideas.skip) { S.human.ideas = { skipped: true, list: [], at }; return null; }
+    const list = (Array.isArray(b.ideas.list) ? b.ideas.list : []).map(i => ({ title: note(i && i.title).slice(0, 200), what: note(i && i.what), why: note(i && i.why) })).filter(i => i.title && i.what);
+    if (!list.length) return 'Write at least one idea, with a title and what it is.';
+    if (list.length > S.ideas_per_agent) return `At most ${S.ideas_per_agent} ideas, like each agent.`;
+    S.human.ideas = { list, at };
+    return null;
+  }
+  if (b.review) {
+    if (!S.builds) return 'There is nothing built to review yet.';
+    if (S.human.review) return 'Your review is already saved.';
+    if (b.review.skip) { S.human.review = { skipped: true, at }; return null; }
+    const out = { builds: {}, at };
+    for (const [id, r] of Object.entries(b.review.builds || {})) {
+      if (!S.builds[id]) return 'Unknown build.';
+      const sugg = (Array.isArray(r.suggestions) ? r.suggestions : String(r.suggestions || '').split('\n')).map(note).filter(Boolean).slice(0, 10);
+      if (note(r.works) || note(r.problems) || sugg.length) out.builds[id] = { works: note(r.works), problems: note(r.problems), suggestions: sugg };
+    }
+    S.human.review = out;
+    return null;
+  }
+  if (b.winner) {
+    if (!S.final_ranking) return 'The refined builds have not been scored yet.';
+    if (S.human.winner) return 'Your pick of the winner is already saved.';
+    if (b.winner.skip) { S.human.winner = { skipped: true, at }; return null; }
+    if (!S.final_ranking.some(r => r.agent === b.winner.agent)) return 'Unknown build.';
+    S.human.winner = { agent: String(b.winner.agent), why: note(b.winner.why), at };
+    return null;
+  }
+  if (b.final) {
+    if (!S.refined) return 'There is nothing refined to score yet.';
+    const out = { builds: {}, note: note(b.final.note), at };
+    for (const id of Object.keys(S.refined)) {
+      const x = (b.final.builds || {})[id] || {};
+      const sc = score(x.score);
+      if (sc === undefined) return 'Scores go from 1 to 10.';
+      out.builds[id] = { score: sc, note: note(x.note) };
+    }
+    S.human.final = out;
+    return null;
+  }
   if (b.ratings) {
     if (!S.builds || !S.winners) return 'There is nothing built to rate yet.';
     const r = b.ratings, out = { ideas: {}, builds: {}, reports: {}, note: note(r.note), at };
@@ -790,4 +1078,4 @@ function setHuman(S, b) {
   return 'Nothing to save.';
 }
 
-module.exports = { ALONE, questionsPrompt, parseQuestions, qaBlock, helpOf, MAX_HELP, briefPrompt, HOME, setHuman, REPORT_MATCH, adjust, wordsOf, wordLimit, PHASES, AGENTS_FILE, loadAgents, commandFor, resolveContext, STEPS, NEEDED, FORMAT, INSTR_DIR, checkInstructions, instructionSets, fillVars, researchPrompt, notesFor, ideasPrompt, votePrompt, parseCriteriaScores, buildPrompt, Run, pastRuns, checkAgents, slug };
+module.exports = { MAX_SUGGEST, reviewPrompt, parseReviews, refinePrompt, tookOf, finalPrompt, snapshot, ALONE, questionsPrompt, parseQuestions, qaBlock, helpOf, MAX_HELP, briefPrompt, HOME, setHuman, REPORT_MATCH, adjust, wordsOf, wordLimit, PHASES, AGENTS_FILE, loadAgents, commandFor, resolveContext, STEPS, NEEDED, FORMAT, INSTR_DIR, checkInstructions, instructionSets, fillVars, researchPrompt, notesFor, ideasPrompt, votePrompt, parseCriteriaScores, buildPrompt, Run, pastRuns, checkAgents, slug };

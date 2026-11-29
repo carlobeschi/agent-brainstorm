@@ -491,3 +491,93 @@ test('the online demo: slides, then the page replays a saved run, with nothing t
   await expect(page.locator('.deck h1')).toHaveText('Demo title');
   expect(errors).toEqual([]);
 });
+
+// ---- The second round: review, refine, final vote ----
+const waitFor = async (id, ok) => {
+  let S;
+  for (let i = 0; i < 150; i++) { S = await (await api(`/api/runs/${id}`)).json(); if (ok(S) || ['done', 'failed', 'stopped'].includes(S.phase)) break; await new Promise(r => setTimeout(r, 200)); }
+  return S;
+};
+
+test('second round: each agent reviews the others\' builds without names, each builder picks the changes, then a final vote', async () => {
+  test.setTimeout(90000);
+  const { id } = await (await api('/api/runs', { method: 'POST', body: JSON.stringify({ problem: 'Second round', agents: ['a', 'b', 'c'], ideas_per_agent: 1, top: 1 }) })).json();
+  const S = await waitDone(id);
+  expect(S.phase).toBe('done');
+  expect(S.refine).toBe(true);
+  for (const b of ['a', 'b', 'c']) {
+    // Two reviewers each, never the builder itself.
+    expect(Object.keys(S.reviews[b]).sort()).toEqual(['a', 'b', 'c'].filter(x => x !== b));
+    expect(S.suggestions[b]).toHaveLength(4);
+    expect(S.refined[b].took).toEqual([S.suggestions[b][0].id]);
+    expect(S.refined[b].files.map(f => f.path)).toContain(`refined-${b}.md`);
+    expect(fs.readFileSync(path.join(S.dir, 'patches', `${b}.refine.patch`), 'utf8')).toContain(`refined-${b}.md`);
+  }
+  // Reviewers read copies without git history, numbered, with the builders' own files.
+  const copy = path.join(S.dir, 'review', 'a');
+  expect(fs.readdirSync(copy).sort()).toEqual(['build-1', 'build-2']);
+  expect(fs.existsSync(path.join(copy, 'build-1', '.git'))).toBe(false);
+  expect(S.reviews.b.a.works).toMatch(/likes BRAINSTORM\.md plan-b\.md/);
+  // The builder sees reviews and suggestions, not who wrote them.
+  const p = fs.readFileSync(path.join(S.dir, 'steps', 'refine', 'a.prompt.md'), 'utf8');
+  expect(p).toContain('reviewed your build, without knowing who made it');
+  expect(p).toMatch(/^S4\. /m);
+  expect(p).not.toMatch(/Agent [BC]/); // the reviewers' labels are not passed on (the fake reviewers write their own names into their text)
+  expect(p).not.toContain('from the person');
+  // The final vote reads the refined builds: a's change makes the fake voters give it 9.
+  expect(S.final_ranking).toHaveLength(3);
+  expect(S.final_ranking[0]).toEqual(expect.objectContaining({ agent: 'a', mean: 9, n: 2 }));
+  expect(S.final_winner).toBe('a');
+  expect(S.final_winner_by).toBe('agents');
+  expect(fs.readdirSync(path.join(S.dir, 'final', 'b')).sort()).toEqual(['build-1', 'build-2']);
+});
+
+test('second round: the anonymised copy takes agent names out of the builders\' files', () => {
+  const { snapshot, parseReviews, tookOf } = require('../app/engine');
+  const src = fs.mkdtempSync(path.join(os.tmpdir(), 'bs-snap-')), dest = src + '-copy';
+  fs.mkdirSync(path.join(src, '.git'));
+  fs.writeFileSync(path.join(src, 'BRAINSTORM.md'), 'Made by Claude, checked against Codex.\n');
+  snapshot(src, dest);
+  expect(fs.readFileSync(path.join(dest, 'BRAINSTORM.md'), 'utf8')).toBe('Made by an agent, checked against an agent.\n');
+  expect(fs.existsSync(path.join(dest, '.git'))).toBe(false);
+  const r = parseReviews('**BUILD 1**\nWORKS: fine\nPROBLEMS: a bug\nthat repeats\nSUGGEST: one\n- SUGGEST: two\ncontinued\nBUILD 9\nWORKS: no such build', 1);
+  expect(r).toEqual({ 1: { works: 'fine', problems: 'a bug that repeats', suggestions: ['one', 'two continued'] } });
+  expect(tookOf('WHAT I CHANGED: x\nTOOK: S1, S3 and S3\nLEFT: S2')).toEqual([1, 3]);
+});
+
+test('the person takes part: ideas alongside the agents, a review of the builds, and the pick of the winner', async () => {
+  test.setTimeout(90000);
+  const { id } = await (await api('/api/runs', { method: 'POST', body: JSON.stringify({ problem: 'Play along', agents: ['a', 'b'], ideas_per_agent: 1, top: 1, play: true, review_by_me: true, final_decide: 'me' }) })).json();
+  let S = await waitFor(id, x => x.waiting_for === 'your ideas');
+  expect(S.waiting_for).toBe('your ideas');
+  expect((await (await api(`/api/runs/${id}/human`, { method: 'POST', body: JSON.stringify({ ideas: { list: [{ title: 'a', what: 'b' }, { title: 'c', what: 'd' }] } }) })).json()).error).toMatch(/At most 1/);
+  await api(`/api/runs/${id}/human`, { method: 'POST', body: JSON.stringify({ ideas: { list: [{ title: 'my idea 2', what: 'a thing to try', why: 'fun' }] } }) });
+  S = await waitFor(id, x => x.waiting_for === 'your review');
+  expect(S.ideas.map(i => i.id)).toContain('you-1');
+  expect(S.ranking.find(r => r.id === 'you-1').n).toBe(2); // both agents scored it
+  expect(fs.readFileSync(path.join(S.dir, 'steps', 'vote', 'a.prompt.md'), 'utf8')).toContain('the other agents and the person following this run');
+  expect(fs.readFileSync(path.join(S.dir, 'steps', 'ideas', 'a.prompt.md'), 'utf8')).toContain('The person following this run is proposing ideas too');
+  expect(S.winners).toEqual(['you-1']); // "idea 2" gets the fake voters' 9
+  await api(`/api/runs/${id}/human`, { method: 'POST', body: JSON.stringify({ review: { builds: { a: { works: 'clear', problems: 'slow', suggestions: 'make it faster\n\nadd sound' } } } }) });
+  S = await waitFor(id, x => x.waiting_for === 'your pick of the winner');
+  expect(S.suggestions.a.slice(-2)).toEqual([{ id: 'a/you/1', reviewer: 'you', text: 'make it faster' }, { id: 'a/you/2', reviewer: 'you', text: 'add sound' }]);
+  const p = fs.readFileSync(path.join(S.dir, 'steps', 'refine', 'a.prompt.md'), 'utf8');
+  expect(p).toContain('The person following this run also reviewed your build:\nWorks: clear\nProblems: slow');
+  expect(p).toContain('make it faster (from the person)');
+  expect(fs.readFileSync(path.join(S.dir, 'steps', 'refine', 'b.prompt.md'), 'utf8')).not.toContain('from the person');
+  expect(S.final_winner).toBe('a');
+  await api(`/api/runs/${id}/human`, { method: 'POST', body: JSON.stringify({ winner: { agent: 'b', why: 'nicer' } }) });
+  S = await waitDone(id);
+  expect(S.phase).toBe('done');
+  expect(S.final_winner).toBe('b');
+  expect(S.final_winner_by).toBe('you');
+  expect(S.agents_final_winner).toBe('a');
+});
+
+test('second round off: the run ends after the build, as before', async () => {
+  const { id } = await (await api('/api/runs', { method: 'POST', body: JSON.stringify({ problem: 'One round', agents: ['a', 'b'], ideas_per_agent: 1, top: 1, refine: false }) })).json();
+  const S = await waitDone(id);
+  expect(S.phase).toBe('done');
+  expect(S.reviews).toBeNull();
+  expect(Object.keys(S.steps).filter(k => /^(review|refine|final)\//.test(k))).toEqual([]);
+});

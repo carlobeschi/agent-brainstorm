@@ -90,7 +90,7 @@ async function api(req, res, url) {
     if (top > ideas * (agents.length - 1)) return send(res, 400, { error: `Carrying ${top} forward needs more ideas: each agent only sees the others' ideas.` });
     let run;
     try {
-      run = new Run({ problem, context: placeholderContext(b.context), agents, max_words: int(b.max_words, 0, 500, 0), blind: !!b.blind, decide: b.decide === 'me' ? 'me' : 'agents', ask: !!b.ask, help: !!b.help, brief_by: b.brief_by ? String(b.brief_by) : undefined, example: String(b.example || '').slice(0, 40) || undefined, ideas_per_agent: ideas, top, build_minutes: int(b.build_minutes, 1, 180, 30), research: String(b.research || 'off'), instructions: String(b.instructions || 'claude'), criteria: String(b.criteria || '').split('\n').map(s => s.replace(/^[\s*•\d.)-]+/, '').trim().slice(0, 200)).filter(Boolean), out: OUT });
+      run = new Run({ problem, context: placeholderContext(b.context), agents, max_words: int(b.max_words, 0, 500, 0), blind: !!b.blind, decide: b.decide === 'me' ? 'me' : 'agents', play: !!b.play, refine: b.refine !== false, review_by_me: !!b.review_by_me, final_decide: b.final_decide === 'me' ? 'me' : 'agents', ask: !!b.ask, help: !!b.help, brief_by: b.brief_by ? String(b.brief_by) : undefined, example: String(b.example || '').slice(0, 40) || undefined, ideas_per_agent: ideas, top, build_minutes: int(b.build_minutes, 1, 180, 30), research: String(b.research || 'off'), instructions: String(b.instructions || 'claude'), criteria: String(b.criteria || '').split('\n').map(s => s.replace(/^[\s*•\d.)-]+/, '').trim().slice(0, 200)).filter(Boolean), out: OUT });
     } catch (e) { return send(res, 400, { error: String(e.message || e) }); }
     runs.set(run.S.id, run);
     run.run();
@@ -107,10 +107,10 @@ async function api(req, res, url) {
     return n ? send(res, 200, { ok: true, answered: n }) : send(res, 400, { error: 'No open question with that id.' });
   }
   if (parts[3] === 'human' && req.method === 'POST') {
-    // The person's blind pick, or their ratings after the builds; saved with the run.
+    // The person's blind pick, their review of the builds, their pick of the winner, or their scores after the builds; saved with the run.
     const err = setHuman(r.S, await readBody(req));
     if (err) return send(res, 400, { error: err });
-    if (r.past) fs.writeFileSync(path.join(r.S.dir, 'state.json'), JSON.stringify(r.S, null, 2)); else { r.save(); if (r.chosen && r.S.human.pick) r.chosen(); }
+    if (r.past) fs.writeFileSync(path.join(r.S.dir, 'state.json'), JSON.stringify(r.S, null, 2)); else { r.save(); if (r.chosen && r.S.human.pick) r.chosen(); if (r.waitIdeas && r.S.human.ideas) r.waitIdeas(); if (r.waitReview && r.S.human.review) r.waitReview(); if (r.waitWinner && r.S.human.winner) r.waitWinner(); }
     return send(res, 200, { ok: true, human: r.S.human });
   }
   if (parts[3] === 'file' && req.method === 'GET') {
