@@ -58,6 +58,7 @@ const data = { title: cfg.title, intro: cfg.intro, repo: cfg.repo, runs };
 fs.writeFileSync(path.join(outDir, 'runs.js'), `// Saved runs replayed by the demo (built by scripts/build-demo.js).\nwindow.DEMO = ${JSON.stringify(data)};\n`);
 fs.copyFileSync(path.join(ROOT, 'app', 'page.js'), path.join(outDir, 'page.js'));
 fs.copyFileSync(path.join(ROOT, 'demo', 'demo.js'), path.join(outDir, 'demo.js'));
+fs.copyFileSync(path.join(ROOT, 'app', 'how.html'), path.join(outDir, 'how.html'));
 const css = fs.readFileSync(path.join(ROOT, 'demo', 'demo.css'), 'utf8');
 const html = fs.readFileSync(path.join(ROOT, 'app', 'index.html'), 'utf8')
   .replace('<title>Brainstorm</title>', `<title>${cfg.page_title || 'Brainstorm demo'}</title>`)

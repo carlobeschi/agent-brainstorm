@@ -32,6 +32,8 @@ Open the link it prints: it carries a one-time key, so only you can use the page
 
 The agents that are not installed are greyed out. Click **Test the agents first** to check that each ticked agent can read a file, write a file and, if it researches on the web, read a web page.
 
+The page's title links to **How it works** (`app/how.html`): the reasoning behind the process (design sprints, the double diamond, three rounds of opening and closing), the steps, where a person can step in and the rules the app keeps.
+
 ## The form
 
 The form shows only what every run needs: the problem, the context, the agents, and **Start**. It starts empty each time. You write the problem; **Help me write it**, under it, opens the ready-made examples and the choice of an agent that writes the brief from a short goal. A line above Start lists the steps the run will take. Everything else is in one **Customize run** panel, in three groups: *The steps* (research, sizes, criteria, round 2), *Where you step in* (all off by default) and *Prompts*. While it is closed, the panel lists each setting that differs from the default. Choosing an example sets everything in the panel back to its default first, and **Back to the defaults** does the same. The page remembers whether you left the panel open.

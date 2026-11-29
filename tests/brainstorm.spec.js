@@ -754,4 +754,8 @@ test('"Show me": a build\'s own web page opens from the second port, only with t
   await expect(page.locator('#problem')).toHaveValue('');
   await expect(page.locator('#context')).toHaveValue('');
   await expect(page.locator('details.helpwrite')).not.toHaveAttribute('open', '');
+  // The title links to the page on how it works.
+  await page.getByRole('link', { name: 'How it works' }).click();
+  await expect(page.locator('h1')).toHaveText('How it works');
+  await expect(page.locator('body')).toContainText('triple diamond');
 });
