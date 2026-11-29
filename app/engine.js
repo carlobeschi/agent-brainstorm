@@ -416,7 +416,29 @@ function buildPrompt(S, winners, canRun, agentId = '', seed = '') {
 const MAX_SUGGEST = 5;
 const ideasList = winners => winners.map((i, k) => `${k + 1}. ${i.title}\n   What: ${i.what}`);
 
-function reviewPrompt(S, winners, count) {
+// The files in each copy, for the prompt: some agents cannot list a folder by themselves.
+const MAX_LISTED = 60;
+function filesIn(dir) {
+  const out = [];
+  const walk = (d, rel) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((x, y) => x.name.localeCompare(y.name))) {
+      if (SKIP.has(e.name)) continue;
+      const r = rel ? rel + '/' + e.name : e.name;
+      if (e.isDirectory()) walk(path.join(d, e.name), r); else if (e.isFile()) out.push(r);
+    }
+  };
+  try { walk(dir, ''); } catch {}
+  return out;
+}
+function fileLines(dir, count) {
+  if (!dir) return [];
+  return ['', 'The files in each folder:', ...Array.from({ length: count }, (_, k) => {
+    const all = filesIn(path.join(dir, `build-${k + 1}`));
+    return anonymise(`build-${k + 1}: ${all.slice(0, MAX_LISTED).join(', ') || '(empty)'}${all.length > MAX_LISTED ? `, and ${all.length - MAX_LISTED} more` : ''}`);
+  })];
+}
+
+function reviewPrompt(S, winners, count, dir) {
   return [
     'You are one of several AI agents, possibly from different AI labs, exploring a problem together.',
     '', 'THE PROBLEM', S.problem, '',
@@ -424,6 +446,8 @@ function reviewPrompt(S, winners, count) {
     ...ideasList(winners),
     '',
     `The current folder holds ${count === 1 ? 'one of those builds' : `${count} of those builds`}, made by the other agents (yours is not here), in ${count === 1 ? 'the folder build-1' : `the folders build-1 to build-${count}`}. They are shown without names, in a random order.`,
+    ...fileLines(dir, count),
+    '',
     'Review each build as you would review a colleague\'s work before it ships: open the files, read the code, and check whether it does what the idea asks and whether it would work for the people it is for. You cannot change anything.',
     `Then suggest changes the builder could make in one more session: concrete, one change per line, the most useful first, at most ${MAX_SUGGEST} for each build. The builder will read your review without knowing who wrote it.`,
     '',
@@ -492,7 +516,7 @@ function refinePrompt(S, winners, canRun, reviews, list, mine) {
 // "TOOK: S1, S3" -> [1, 3]
 const tookOf = text => { const m = /^[\s>*_-]*TOOK\s*[:\-–]\s*(.*)$/im.exec(String(text || '')); return m ? [...new Set((m[1].match(/\d+/g) || []).map(Number))] : []; };
 
-function finalPrompt(S, winners, count) {
+function finalPrompt(S, winners, count, dir) {
   return [
     'You are one of several AI agents, possibly from different AI labs, exploring a problem together.',
     '', 'THE PROBLEM', S.problem, '',
@@ -500,6 +524,8 @@ function finalPrompt(S, winners, count) {
     ...ideasList(winners),
     '',
     `The current folder holds the improved builds of the other agents (yours is not here), in ${count === 1 ? 'the folder build-1' : `the folders build-1 to build-${count}`}, without names and in a random order.`,
+    ...fileLines(dir, count),
+    '',
     'Open each one and score it from 1 (poor) to 10 (excellent): does it develop the idea well, does it work, and is it good for the people it is for. You cannot change anything.',
     '',
     'Reply with one line per build and nothing else, like this:',
@@ -867,7 +893,7 @@ class Run {
       if (!shown.length) return;
       S.review_ballots[a.id] = shown.map(b => b.id);
       const dir = copies('review', a.id, shown);
-      const text = await this.step(`review/${a.id}`, a, 'read', reviewPrompt(S, winners, shown.length), dir, readMs);
+      const text = await this.step(`review/${a.id}`, a, 'read', reviewPrompt(S, winners, shown.length, dir), dir, readMs);
       const got = parseReviews(text || '', shown.length);
       for (const [n, r] of Object.entries(got)) (S.reviews[shown[Number(n) - 1].id] = S.reviews[shown[Number(n) - 1].id] || {})[a.id] = r;
     }));
@@ -920,7 +946,7 @@ class Run {
       if (!shown.length) return;
       S.final_ballots[a.id] = shown.map(b => b.id);
       const dir = copies('final', a.id, shown);
-      const text = await this.step(`final/${a.id}`, a, 'read', finalPrompt(S, winners, shown.length), dir, readMs);
+      const text = await this.step(`final/${a.id}`, a, 'read', finalPrompt(S, winners, shown.length, dir), dir, readMs);
       const got = parseScores(text || '', 'B', shown.length);
       S.final_votes[a.id] = Object.fromEntries(Object.entries(got).map(([n, s]) => [shown[Number(n) - 1].id, s]));
     }));
