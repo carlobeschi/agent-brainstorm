@@ -26,7 +26,7 @@
     return data;
   }
 
-  const PH = { setup: 'Getting ready', brief: 'Brief', questions: 'Questions', choose: 'Your choice', research: 'Research', ideas: 'Ideas', vote: 'Vote', build: 'Build', done: 'Done', failed: 'Stopped by an error', stopped: 'Stopped' };
+  const PH = { setup: 'Getting ready', brief: 'Brief', questions: 'Questions', choose: 'Your choice', research: 'Research', ideas: 'Ideas', vote: 'Vote', build: 'Build', review: 'Review', refine: 'Refine', final: 'Final vote', done: 'Done', failed: 'Stopped by an error', stopped: 'Stopped' };
   const ENDED = ['done', 'failed', 'stopped'];
   // A duration, short and readable: 12 s, 4.5 min, 23 min, 1 h 5 min.
   const dur = ms => {
@@ -82,6 +82,10 @@
     blind.checked = !!saved.blind;
     const ask = h('input', { type: 'checkbox', id: 'ask' }), help = h('input', { type: 'checkbox', id: 'help' });
     ask.checked = !!saved.ask; help.checked = !!saved.help;
+    const playMe = h('input', { type: 'checkbox', id: 'play' }), refine = h('input', { type: 'checkbox', id: 'refine' }), reviewMe = h('input', { type: 'checkbox', id: 'reviewme' });
+    playMe.checked = !!saved.play; refine.checked = saved.refine !== false; reviewMe.checked = !!saved.review_by_me;
+    const finalBy = h('select', { id: 'finalby' }, h('option', { value: 'agents' }, 'The agents\' final vote'), h('option', { value: 'me' }, 'Me: the run waits for my pick after their vote'));
+    finalBy.value = saved.final_decide === 'me' ? 'me' : 'agents';
     let example = saved.example || '';
     const presets = info.presets || [];
     const exSel = h('select', { id: 'example' }, h('option', { value: '' }, 'None: write your own'), presets.map(x => h('option', { value: x.id }, x.label)));
@@ -98,7 +102,8 @@
     const msg = h('span', { class: 'msg' }), checkOut = h('div', { class: 'note' });
     const read = () => ({ problem: problem.value, context: context.value, agents: boxes.map(b => b.querySelector('input')).filter(i => i.checked).map(i => i.value),
       ideas_per_agent: Number(ideas.value), top: Number(top.value), build_minutes: Number(mins.value), research: research.value, criteria: criteria.value, instructions: instr.value,
-      max_words: Number(maxWords.value) || 0, blind: blind.checked, example, brief_by: briefBy.value, decide: decide.value, ask: ask.checked, help: help.checked });
+      max_words: Number(maxWords.value) || 0, blind: blind.checked, example, brief_by: briefBy.value, decide: decide.value, ask: ask.checked, help: help.checked,
+      play: playMe.checked, refine: refine.checked, review_by_me: refine.checked && reviewMe.checked, final_decide: finalBy.value });
     const go = h('button', { class: 'go', onclick: async () => {
       const body = read();
       try { localStorage.setItem('brainstorm-form', JSON.stringify(body)); } catch {}
@@ -113,25 +118,57 @@
       } catch (e) { checkOut.textContent = e.message; }
       test.disabled = false;
     } }, 'Test the agents first');
+    // The steps this run will take, drawn again whenever a choice changes.
+    const flow = h('ol', { class: 'flow', 'aria-label': 'The steps of this run' });
+    const drawFlow = () => {
+      const me = t => h('small', {}, t);
+      const steps = [
+        briefBy.value ? ['Brief', me('an agent writes it')] : null,
+        ask.checked ? ['Questions', me('to you')] : null,
+        research.value !== 'off' ? ['Research', null] : null,
+        ['Ideas', playMe.checked ? me('yours too') : null],
+        ['Vote', decide.value === 'me' ? me('you choose') : null],
+        ['Build', null],
+        refine.checked ? ['Review', reviewMe.checked ? me('you too') : null] : null,
+        refine.checked ? ['Refine', null] : null,
+        refine.checked ? ['Final vote', finalBy.value === 'me' ? me('you pick') : null] : null,
+      ].filter(Boolean);
+      flow.replaceChildren(...steps.map(([t, sub], k) => h('li', {}, h('b', {}, `${k + 1}. ${t}`), sub ? ' ' : null, sub)));
+      reviewMe.disabled = !refine.checked; finalBy.disabled = !refine.checked;
+    };
+    [briefBy, ask, research, playMe, decide, refine, reviewMe, finalBy].forEach(e => e.addEventListener('change', drawFlow));
+    drawFlow();
+    const stage = (n, title, sub, ...kids) => h('fieldset', { class: 'stage' }, h('legend', {}, h('span', { class: 'sn' }, n), title, sub ? h('small', {}, ' ' + sub) : null), kids);
     view.replaceChildren(
-      ...(presets.length ? [h('label', { for: 'example' }, 'Start from an example ', h('small', {}, 'ready-made software scenarios; they fill in the fields below, which you can still change')), exSel, exWhy] : []),
-      h('label', { for: 'problem' }, 'The problem ', h('small', {}, 'what you want explored')), problem,
-      h('label', { for: 'brief' }, 'Who writes the brief? ', h('small', {}, 'an agent can turn a short goal into the full problem every step works from; you see it on the run page')), briefBy,
-      h('label', { for: 'context' }, 'Context ', h('small', {}, 'a folder on this computer or a git link the agents can read; they work on a copy')), context,
-      h('label', {}, 'Agents ', h('small', {}, `from ${info.file}`)), h('div', { class: 'agents' }, boxes),
-      h('label', { for: 'research' }, 'Research first? ', h('small', {}, 'each agent looks into the problem alone (the web where it can, read-only) and brings a few findings with sources')), research,
-      h('label', { for: 'criteria' }, 'Voting criteria ', h('small', {}, 'optional: each agent scores every idea on each one, with a sentence why; leave empty for a single score with a reason')), criteria,
-      h('label', { for: 'instructions' }, 'Instructions written by ', h('small', {}, 'which agent wrote the prompts for every step; add one with: npm run write-prompts -- <agent>')), instr,
-      h('div', { class: 'row' },
-        h('div', {}, h('label', { for: 'ideas' }, 'Ideas per agent'), ideas),
-        h('div', {}, h('label', { for: 'top' }, 'Ideas to carry forward'), top),
-        h('div', {}, h('label', { for: 'mins' }, 'Minutes to build'), mins),
-        h('div', {}, h('label', { for: 'maxwords' }, 'Words per idea, at most ', h('small', {}, '0 = no limit')), maxWords)),
-      h('label', { for: 'decide' }, 'Who decides what gets built? ', h('small', {}, 'the agents always vote; with "Me" you choose from their ideas, before or after seeing the vote')), decide,
-      h('p', { class: 'note' }, 'Left unticked, the two boxes below keep the run unattended. Ticked, you take part as a facilitator: the run pauses while an agent waits for your answer.'),
-      h('label', { class: 'check' }, ask, ' Agents may ask me questions before they start ', h('small', {}, 'after the brief, each agent can ask up to three; every agent then sees all the questions and your answers, without names')),
-      h('label', { class: 'check' }, help, ' Agents may stop and ask me for help at any step ', h('small', {}, 'an agent with a doubt stops and asks; a box appears at the top of the page; its step then starts again with your answer (at most twice per step)')),
-      h('label', { class: 'check' }, blind, ' Let me pick my favourite ideas blind, before I see the votes ', h('small', {}, 'the page hides authors, votes and builds until you have picked or skipped; your pick is saved with the run')),
+      h('div', { class: 'flowbox' }, h('p', { class: 'note' }, 'What this run will do. Optional steps appear here when you turn them on below.'), flow),
+      stage('1', 'The problem', '',
+        ...(presets.length ? [h('label', { for: 'example' }, 'Start from an example ', h('small', {}, 'ready-made software scenarios; they fill in the fields below, which you can still change')), exSel, exWhy] : []),
+        h('label', { for: 'problem' }, 'The problem ', h('small', {}, 'what you want explored')), problem,
+        h('label', { for: 'brief' }, 'Who writes the brief? ', h('small', {}, 'an agent can turn a short goal into the full problem every step works from')), briefBy,
+        h('label', { for: 'context' }, 'Context ', h('small', {}, 'a folder on this computer or a git link the agents can read; they work on a copy')), context),
+      stage('2', 'Who takes part', '',
+        h('label', {}, 'Agents ', h('small', {}, `from ${info.file}`)), h('div', { class: 'agents' }, boxes),
+        h('label', { class: 'check' }, playMe, ' Me too: I propose ideas alongside the agents ', h('small', {}, 'the agents are told; they vote on your ideas without knowing which ones are yours, as they do with each other\'s'))),
+      stage('3', 'Before the ideas', 'optional',
+        h('label', { for: 'research' }, 'Research first? ', h('small', {}, 'each agent looks into the problem alone (the web where it can, read-only) and brings a few findings with sources')), research,
+        h('label', { class: 'check' }, ask, ' Agents may ask me questions before they start ', h('small', {}, 'each can ask up to three; every agent then sees all the questions and your answers, without names'))),
+      stage('4', 'Ideas and vote', '',
+        h('div', { class: 'row' },
+          h('div', {}, h('label', { for: 'ideas' }, 'Ideas per agent'), ideas),
+          h('div', {}, h('label', { for: 'maxwords' }, 'Words per idea, at most ', h('small', {}, '0 = no limit')), maxWords),
+          h('div', {}, h('label', { for: 'top' }, 'Ideas to build'), top)),
+        h('label', { for: 'criteria' }, 'Voting criteria ', h('small', {}, 'optional: each agent scores every idea on each one; leave empty for a single score with a reason')), criteria,
+        h('label', { for: 'decide' }, 'Who decides what gets built? ', h('small', {}, 'the agents always vote; with "Me" you choose from their ideas')), decide,
+        h('label', { class: 'check' }, blind, ' Let me pick my favourite ideas blind, before I see the votes ', h('small', {}, 'the page hides authors, votes and builds until you have picked or skipped'))),
+      stage('5', 'Build', 'every agent builds the chosen ideas, alone, in its own copy',
+        h('div', { class: 'row' }, h('div', {}, h('label', { for: 'mins' }, 'Minutes to build ', h('small', {}, 'also for refining')), mins))),
+      stage('6', 'Review, refine, final vote', 'on by default',
+        h('label', { class: 'check' }, refine, ' Review and refine the builds ', h('small', {}, 'each agent reviews the others\' builds without names and suggests changes; each builder decides which to make; then everyone votes on the refined builds')),
+        h('label', { class: 'check sub' }, reviewMe, ' I review the builds too ', h('small', {}, 'the run waits for your review; the builders see your suggestions marked as yours')),
+        h('label', { for: 'finalby' }, 'Who picks the winner? '), finalBy),
+      h('details', { class: 'stage more' }, h('summary', {}, 'More options'),
+        h('label', { class: 'check' }, help, ' Agents may stop and ask me for help at any step ', h('small', {}, 'an agent with a doubt stops and asks; its step starts again with your answer (at most twice per step)')),
+        h('label', { for: 'instructions' }, 'Instructions written by ', h('small', {}, 'which agent wrote the prompts for the first round; add one with: npm run write-prompts -- <agent>')), instr),
       h('div', { class: 'actions' }, go, test, msg),
       checkOut,
       h('p', { class: 'note' }, `Each agent reads (and later edits) only a copy in the run folder: ${info.out}. Nothing is pushed or published.`));
@@ -238,10 +275,10 @@
   }
   setInterval(tick, 1000);
 
-  const label = (S, id) => (S.agents.find(a => a.id === id) || {}).label || id;
+  const label = (S, id) => id === 'you' ? 'You' : (S.agents.find(a => a.id === id) || {}).label || id;
   const since = (ms, pre = '') => h('span', { 'data-since': String(ms), 'data-pre': pre }, pre + dur(Date.now() - ms));
   const jump = id => { const e = document.getElementById(id); if (e) e.scrollIntoView({ block: 'start' }); };
-  const phaseNames = S => [...(S.brief_by ? ['brief'] : []), ...(S.ask ? ['questions'] : []), ...(S.research_mode && S.research_mode !== 'off' ? ['research'] : []), 'ideas', 'vote', ...(S.decide === 'me' ? ['choose'] : []), 'build'];
+  const phaseNames = S => [...(S.brief_by ? ['brief'] : []), ...(S.ask ? ['questions'] : []), ...(S.research_mode && S.research_mode !== 'off' ? ['research'] : []), 'ideas', 'vote', ...(S.decide === 'me' ? ['choose'] : []), 'build', ...(S.refine ? ['review', 'refine', 'final'] : [])];
   const clean = s => String(s || '').replace(/\*\*(.+?)\*\*/g, '$1').replace(/__(.+?)__/g, '$1').trim();
   const lastLine = t => { const l = String(t || '').split('\n').map(s => s.trim()).filter(Boolean).pop() || ''; return l.length > 160 ? l.slice(0, 157) + '…' : l; };
   const firstSentence = t => { const s = clean(t).replace(/\s+/g, ' '); const m = /^.{20,220}?[.!?](\s|$)/.exec(s); return m ? m[0].trim() : s.length > 220 ? s.slice(0, 217) + '…' : s; };
@@ -357,13 +394,15 @@
       if (n === 'questions') { const qs = (S.questions || []).filter(q => q.kind === 'start'); return { n, state, done: c('done'), failed: c('failed'), running: c('running'), total: S.agents.length, open: qs.filter(q => !q.answered).length }; }
       // The brief is one agent's step; the choice is the person's.
       if (n === 'choose') { const d = S.human && S.human.pick ? 1 : 0; return { n, state, done: d, failed: 0, running: 0, total: 1 }; }
-      return { n, state, done: c('done'), failed: c('failed'), running: c('running'), total: n === 'brief' ? 1 : S.agents.length };
+      // Only the agents that built something refine.
+      const total = n === 'brief' ? 1 : n === 'refine' && S.suggestions ? Object.keys(S.suggestions).length : S.agents.length;
+      return { n, state, done: c('done'), failed: c('failed'), running: c('running'), total, mine: S.waiting_for && n === S.phase };
     });
   }
 
   const ICON = { past: '✓', now: '●', wait: '○', halt: '✕' };
   function phasePills(S, prog) {
-    const sub = p => p.n === 'questions' && p.state === 'now' && p.open ? `${p.open} waiting for you` : p.n === 'choose' && p.state === 'now' ? 'waiting for you' : p.n === 'choose' && p.state === 'past' ? (S.winners_by === 'you' ? 'you chose' : 'left to the vote') : p.state === 'wait' ? 'waiting' : p.state === 'halt' ? 'stopped here'
+    const sub = p => p.n === 'questions' && p.state === 'now' && p.open ? `${p.open} waiting for you` : p.n === 'choose' && p.state === 'now' ? 'waiting for you' : p.n === 'choose' && p.state === 'past' ? (S.winners_by === 'you' ? 'you chose' : 'left to the vote') : p.mine && p.state === 'now' ? 'waiting for you' : p.state === 'wait' ? 'waiting' : p.state === 'halt' ? 'stopped here'
       : `${p.done}/${p.total} done${p.failed ? ` · ${p.failed} failed` : ''}${p.state === 'now' && p.running ? ` · ${p.running} working` : ''}`;
     const pill = (cls, icon, name, small, pct, onclick, extra = {}) => h('button', { class: 'ph ' + cls, onclick, disabled: cls === 'wait', ...extra },
       h('span', { class: 'ic', 'aria-hidden': 'true' }, icon), h('span', { class: 'nm' }, name), h('small', {}, small),
@@ -382,8 +421,10 @@
     if (open && !ENDED.includes(S.phase)) return `Your turn: ${open === 1 ? 'an agent has a question' : `the agents have ${open} questions`} for you. The run waits for your answers.`;
     if (S.phase === 'questions') return 'Questions: each agent is deciding what to ask you before it starts.';
     if (S.phase === 'choose') return 'Your turn: choose the ideas the agents will build. Their vote is below.';
+    if (S.waiting_for && !ENDED.includes(S.phase)) return `Your turn: ${S.waiting_for === 'your ideas' ? 'write your ideas. The agents have written theirs' : S.waiting_for === 'your review' ? 'review the builds. The agents have reviewed them' : 'pick the winner. The agents\' final vote is below'}, and the run waits for you.`;
     if (S.phase === 'failed') return 'Stopped by an error' + (S.error ? ': ' + S.error : '.');
     if (S.phase === 'stopped') return 'Stopped before the end. What was done so far is below.';
+    if (S.phase === 'done' && S.final_winner) return `Finished. The winner is ${label(S, S.final_winner)}'s build${S.final_winner_by === 'you' ? ', your pick' : ', by the agents\' final vote'}.`;
     if (S.phase === 'done') {
       const built = S.builds ? Object.values(S.builds).filter(b => b.files.length).length : 0;
       return `Finished. ${plural((S.winners || []).length, 'idea')} carried forward; ${plural(built, 'agent')} built ${(S.winners || []).length > 1 ? 'them' : 'it'}.`;
@@ -453,7 +494,10 @@
     const ideaOf = id => (S.ideas || []).find(i => i.id === id) || {};
     const sum = (b, k) => b.files.reduce((t, f) => t + f[k], 0);
     return h('section', { class: 'sec results', id: 'sec-results', 'data-a': 'sec-results' },
-      h('h2', {}, S.phase === 'done' ? 'The result' : 'Carried forward', h('span', { class: 'n' }, 'the ideas that won the vote, and what each agent built')),
+      h('h2', {}, S.phase === 'done' ? 'The result' : 'Carried forward', h('span', { class: 'n' }, S.final_ranking ? 'the winning build, the idea it came from, and what each agent built' : 'the ideas that won the vote, and what each agent built')),
+      winnerBox(S),
+      story(S),
+      S.final_ranking ? h('div', { class: 'subh' }, S.winners.length > 1 ? 'The ideas they built' : 'The idea they built') : null,
       h('div', { class: 'wins' }, S.winners.map((id, k) => {
         const r = S.ranking.find(x => x.id === id) || {}, i = ideaOf(id);
         return h('div', { class: 'wincard', 'data-a': 'w:' + id },
@@ -473,6 +517,161 @@
           md ? h('button', { class: 'link', 'data-f': 'md:' + a.id, onclick: () => showFile(`build/${a.id}/${md.path}`) }, 'open BRAINSTORM.md') : null,
           rep && (rep.built || rep.pre) ? h('div', { class: 'teaser' }, firstSentence(rep.built || rep.pre)) : null);
       })) : null);
+  }
+
+  // The build that won the final vote (or the person's pick), and the others in order.
+  function winnerBox(S) {
+    if (!S.final_ranking || !S.final_winner) return null;
+    const r = S.final_ranking.find(x => x.agent === S.final_winner) || {};
+    const rest = S.final_ranking.filter(x => x.agent !== S.final_winner);
+    const rf = (S.refined || {})[S.final_winner] || {};
+    return h('div', { class: 'winner', 'data-a': 'winner' },
+      h('div', { class: 'wtag' }, 'Winner'),
+      h('b', {}, `${label(S, S.final_winner)}'s build`),
+      h('div', { class: 'note' }, `${r.mean == null ? 'no final scores' : `final average ${r.mean.toFixed(1)} from ${plural(r.n, 'vote')}`} · ${S.final_winner_by === 'you' ? 'your pick' + (S.agents_final_winner ? ` (the agents' vote had picked ${label(S, S.agents_final_winner)})` : '') : 'picked by the agents\' final vote'}${S.final_tie && S.final_winner_by !== 'you' ? ' · a tie, broken by lot' : ''}`),
+      rf.took ? h('div', { class: 'note' }, `took ${rf.took.length} of ${rf.suggestions.length} suggested changes`) : null,
+      h('div', { class: 'wl' }, h('button', { class: 'link', 'data-f': 'win:see', onclick: () => jump('rf-' + S.final_winner) }, 'see what it changed'), ' ',
+        h('button', { class: 'link', 'data-f': 'win:final', onclick: () => jump('sec-final') }, 'see the final vote')),
+      rest.length ? h('p', { class: 'note' }, 'Then: ', rest.map(x => `${label(S, x.agent)}${x.mean == null ? '' : ` ${x.mean.toFixed(1)}`}`).join(' · ')) : null);
+  }
+
+  // The run in a few lines, one per step that happened, each a link to its section.
+  function story(S) {
+    if (!S.ranking) return null;
+    const go = (id, t) => h('button', { class: 'link', 'data-f': 'story:' + id, onclick: () => jump('sec-' + id) }, t);
+    const t = id => ((S.ideas || []).find(i => i.id === id) || {}).title || id;
+    const mineN = (S.ideas || []).filter(i => i.agent === 'you').length;
+    const built = builders(S).length;
+    const sugg = S.suggestions ? Object.values(S.suggestions).flat().length : 0;
+    const took = S.refined ? Object.values(S.refined).reduce((n, r) => n + (r.took || []).length, 0) : 0;
+    const items = [
+      [go('ideas', 'Ideas'), `: ${plural(S.ideas.length - mineN, 'idea')} from ${plural(S.agents.length, 'agent')}${mineN ? ` and ${plural(mineN, 'idea')} from you` : ''}.`],
+      [go('vote', 'Vote'), `: ${S.winners_by === 'you' ? 'you chose' : 'the agents chose'} ${S.winners.map(id => `"${t(id)}"`).join(' and ')}.`],
+      S.builds ? [go('build', 'Build'), `: ${plural(built, 'agent')} of ${S.agents.length} built something.`] : null,
+      S.suggestions ? [go('review', 'Review'), `: ${plural(sugg, 'suggested change')} in all.`] : S.refine_skipped ? [go('review', 'Review'), ': skipped, ' + S.refine_skipped + '.'] : null,
+      S.refined && Object.keys(S.refined).length ? [go('refine', 'Refine'), `: the builders made ${took} of them.`] : null,
+      S.final_ranking ? [go('final', 'Final vote'), `: ${S.final_ranking.map(r => `${label(S, r.agent)} ${r.mean == null ? '–' : r.mean.toFixed(1)}`).join(', ')}.`] : null,
+    ].filter(Boolean);
+    return items.length > 1 ? h('ol', { class: 'story', 'aria-label': 'How the run went' }, items.map(i => h('li', {}, ...i))) : null;
+  }
+
+  // ---- Second round: reviews, refinements, final vote ----
+  const builders = S => S.agents.filter(a => S.builds && S.builds[a.id] && S.builds[a.id].files.length);
+  // Refine report: WHAT I CHANGED / TOOK / LEFT / NOT DONE.
+  function parseRefine(t) {
+    const out = { pre: [], changed: [], took: [], left: [], not: [] }, key = { 'what i changed': 'changed', took: 'took', left: 'left', 'not done': 'not' };
+    let cur = 'pre';
+    for (const line of String(t || '').split('\n')) {
+      const m = /^[\s>*_#•\-\d.)]*(WHAT I CHANGED|TOOK|LEFT|NOT DONE)\b[\s*_]*(?:[:\-–—][\s*_]*(.*)|$)/i.exec(line);
+      if (m) { cur = key[m[1].toLowerCase()]; if (m[2]) out[cur].push(m[2]); } else out[cur].push(line);
+    }
+    const j = a => clean(a.join('\n').replace(/^\n+|\s+$/g, ''));
+    return { pre: j(out.pre), changed: j(out.changed), took: j(out.took), left: j(out.left), not: j(out.not) };
+  }
+  function reviewGrid(S) {
+    const B = builders(S);
+    return h('div', { class: 'cards' }, B.map(b => {
+      const revs = Object.entries((S.reviews || {})[b.id] || {});
+      const mine = S.human && S.human.review && S.human.review.builds ? S.human.review.builds[b.id] : null;
+      const sugg = (S.suggestions || {})[b.id];
+      const took = ((S.refined || {})[b.id] || {}).took || null;
+      const mark = x => !took ? null : took.includes(x.id) ? h('span', { class: 'tk yes', title: 'the builder made this change' }, '✓ taken') : h('span', { class: 'tk no', title: 'the builder left this out' }, 'left');
+      const one = (who, r) => h('div', { class: 'rev' }, h('div', { class: 'rh' }, h('b', {}, who)),
+        r.works ? h('p', {}, h('span', { class: 'k ok' }, 'Works '), r.works) : null,
+        r.problems ? h('p', {}, h('span', { class: 'k bad' }, 'Problems '), r.problems) : null);
+      return h('div', { class: 'card', 'data-a': 'rv:' + b.id },
+        h('h3', {}, h('span', {}, `${b.label}'s build`), h('small', { class: 'note' }, `reviewed by ${plural(revs.length + (mine ? 1 : 0), 'reviewer')}`)),
+        revs.map(([r, x]) => one(label(S, r), x)),
+        mine ? one('You', mine) : null,
+        sugg && sugg.length ? h('div', {}, h('div', { class: 'k' }, `Suggested changes (${sugg.length})`),
+          h('ol', { class: 'sugg' }, sugg.map(x => h('li', { class: took ? (took.includes(x.id) ? 'taken' : 'left') : '' }, x.text, h('small', { class: 'note' }, ` · ${label(S, x.reviewer)}`), ' ', mark(x))))) : null);
+    }),
+    S.agents.filter(a => S.steps['review/' + a.id] && S.steps['review/' + a.id].status !== 'done').map(a => stepCard(S, 'review/' + a.id, `${a.label} reviewing`, null)));
+  }
+  function refineGrid(S) {
+    const sum = (b, k) => b.files.reduce((t, f) => t + f[k], 0);
+    const fileLink = (text, p) => h('a', { role: 'button', tabindex: '0', 'data-f': 'file:' + p, onclick: () => showFile(p), onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showFile(p); } } }, text);
+    return h('div', { class: 'cards' }, builders(S).map(a => {
+      const rf = (S.refined || {})[a.id];
+      const body = rf ? (() => {
+        const r = parseRefine(rf.report);
+        return h('div', {},
+          h('div', { class: 'note' }, `took ${rf.took.length} of ${rf.suggestions.length} suggestions · ${plural(rf.files.length, 'file')} changed · +${sum(rf, 'added')} −${sum(rf, 'removed')}`),
+          r.changed || r.pre ? h('p', { class: 'txt' }, r.changed || r.pre) : null,
+          r.left && !/^["“]?none\.?["”]?$/i.test(r.left) ? h('details', { class: 'blk', 'data-k': `rf:${a.id}:left` }, h('summary', {}, 'Left out, and why'), h('div', { class: 'txt' }, r.left)) : null,
+          r.not && !/^["“]?nothing\.?["”]?$/i.test(r.not) ? h('details', { class: 'blk nd', 'data-k': `rf:${a.id}:not`, open: true }, h('summary', {}, 'Not done'), h('div', { class: 'txt' }, r.not)) : null,
+          rf.files.length ? h('div', { class: 'files' }, rf.files.map(f => h('div', {}, fileLink(f.path, `build/${a.id}/${f.path}`), h('small', {}, ` +${f.added} −${f.removed}`))),
+            h('div', {}, fileLink('the whole change (patch)', `patches/${a.id}.refine.patch`))) : null,
+          h('details', { class: 'raw', 'data-k': `rf:${a.id}:full` }, h('summary', {}, 'full text of the report'), h('pre', { 'data-s': `rf:${a.id}:full` }, rf.report)));
+      })() : null;
+      return h('div', { id: 'rf-' + a.id, class: 'anchor' }, stepCard(S, 'refine/' + a.id, a.label, body));
+    }));
+  }
+  function finalTable(S) {
+    if (!S.final_ranking) return h('div', { class: 'cards' }, S.agents.map(a => stepCard(S, 'final/' + a.id, a.label, null)));
+    const mine = S.human && S.human.final ? S.human.final.builds : null;
+    return h('div', { class: 'scrollx stack', 'data-s': 'finaltable' }, h('table', { class: 'vote' },
+      h('thead', {}, h('tr', {}, h('th', {}, '#'), h('th', {}, 'Build'), h('th', {}, 'Average'), S.agents.map(a => h('th', {}, a.label)), mine ? h('th', {}, 'You (kept apart)') : null)),
+      h('tbody', {}, S.final_ranking.map((r, k) => h('tr', { class: r.agent === S.final_winner ? 'win' : '', 'data-a': 'f:' + r.agent },
+        h('td', { class: 'rank' }, String(k + 1), r.agent === S.final_winner ? ' ✓' : ''),
+        h('td', { class: 'name' }, h('span', { class: 't' }, `${label(S, r.agent)}'s build`)),
+        h('td', { class: 'avg', 'data-label': 'Average' }, r.mean == null ? '–' : h('span', {}, h('b', {}, r.mean.toFixed(1)), h('span', { class: 'meter', 'aria-hidden': 'true' }, h('i', { style: `width:${r.mean * 10}%` })), h('small', { class: 'note' }, plural(r.n, 'vote')))),
+        S.agents.map(a => h('td', { class: 'sc', 'data-label': a.label }, a.id === r.agent ? h('span', { class: 'note' }, 'own build') : r.by[a.id] ? voteCell(S, { id: 'f' + r.agent }, a, r.by[a.id]) : '–')),
+        mine ? h('td', { class: 'sc', 'data-label': 'You' }, mine[r.agent] && mine[r.agent].score ? h('b', { class: 'score ' + scoreClass(mine[r.agent].score) }, String(mine[r.agent].score)) : '–') : null)))));
+  }
+
+  // ---- Your turn: ideas, review, the winner ----
+  function yourTurn(S) {
+    const H = S.human || {};
+    const box = (id, title, sub, ...kids) => h('section', { class: 'sec turn', id, 'data-a': id }, h('h2', {}, title, h('span', { class: 'n' }, sub)), kids);
+    const msg = h('span', { class: 'msg' });
+    if (S.play && !H.ideas && !S.ideas && !ENDED.includes(S.phase)) {
+      const n = S.ideas_per_agent;
+      return box('sec-myideas', 'Your ideas', `up to ${n}, like each agent; the agents vote on them without knowing which are yours`,
+        Array.from({ length: n }, (_, k) => h('div', { class: 'myidea' },
+          h('label', { for: `my:t:${k}` }, `Idea ${k + 1}`), field('input', `my:t:${k}`, { type: 'text', id: `my:t:${k}`, placeholder: 'A short title' }, ''),
+          field('textarea', `my:w:${k}`, { rows: '2', placeholder: 'What it is and what it would produce', 'aria-label': `Idea ${k + 1}: what` }, ''),
+          field('input', `my:y:${k}`, { type: 'text', placeholder: 'Why, in one sentence', 'aria-label': `Idea ${k + 1}: why` }, ''))),
+        h('div', { class: 'actions' },
+          h('button', { class: 'go', 'data-f': 'mysave', onclick: () => saveHuman(S, { ideas: { list: Array.from({ length: n }, (_, k) => ({ title: drafts.get(`my:t:${k}`) || '', what: drafts.get(`my:w:${k}`) || '', why: drafts.get(`my:y:${k}`) || '' })).filter(i => i.title.trim() || i.what.trim()) } }, msg) }, 'Send my ideas'),
+          h('button', { 'data-f': 'myskip', onclick: () => saveHuman(S, { ideas: { skip: true } }, msg) }, 'Skip: no ideas from me'), msg));
+    }
+    if (S.review_by_me && S.builds && !H.review && !ENDED.includes(S.phase) && ['build', 'review'].includes(S.phase)) {
+      const B = builders(S);
+      if (S.phase === 'build') return null;
+      return box('sec-myreview', 'Your review', 'open each build below, then say what works, what doesn\'t, and the changes you suggest; the builders see yours marked as yours',
+        h('div', { class: 'cards' }, B.map(b => h('div', { class: 'card' },
+          h('h3', {}, h('span', {}, `${b.label}'s build`), h('button', { class: 'link', 'data-f': 'mr:see:' + b.id, onclick: () => jump('b-' + b.id) }, 'see the build')),
+          field('input', `mr:w:${b.id}`, { type: 'text', placeholder: 'What works', 'aria-label': `${b.label}: what works` }, ''),
+          field('input', `mr:p:${b.id}`, { type: 'text', placeholder: 'Problems', 'aria-label': `${b.label}: problems` }, ''),
+          field('textarea', `mr:s:${b.id}`, { rows: '3', placeholder: 'Changes you suggest, one per line', 'aria-label': `${b.label}: changes you suggest` }, '')))),
+        h('div', { class: 'actions' },
+          h('button', { class: 'go', 'data-f': 'mrsave', onclick: () => saveHuman(S, { review: { builds: Object.fromEntries(B.map(b => [b.id, { works: drafts.get(`mr:w:${b.id}`) || '', problems: drafts.get(`mr:p:${b.id}`) || '', suggestions: drafts.get(`mr:s:${b.id}`) || '' }])) } }, msg) }, 'Send my review'),
+          h('button', { 'data-f': 'mrskip', onclick: () => saveHuman(S, { review: { skip: true } }, msg) }, 'Skip: the agents\' reviews are enough'), msg));
+    }
+    if (S.final_decide === 'me' && S.final_ranking && !H.winner && !ENDED.includes(S.phase)) {
+      return box('sec-mywinner', 'Pick the winner', 'the agents\' final vote is below; your pick decides',
+        h('div', { class: 'picks' }, S.final_ranking.map(r => h('label', { class: 'idea pick' },
+          field('input', 'mw', { type: 'radio', name: 'mw', value: r.agent }, null),
+          h('span', {}, h('b', {}, `${label(S, r.agent)}'s build`), h('small', { class: 'note' }, r.mean == null ? ' · no votes' : ` · agents' average ${r.mean.toFixed(1)}`))))),
+        field('input', 'mwwhy', { type: 'text', placeholder: 'Why, in a line (optional)', 'aria-label': 'Why this one' }, ''),
+        h('div', { class: 'actions' },
+          h('button', { class: 'go', 'data-f': 'mwsave', onclick: () => { const v = (runRoot.querySelector('input[name=mw]:checked') || {}).value; v ? saveHuman(S, { winner: { agent: v, why: drafts.get('mwwhy') || '' } }, msg) : (msg.textContent = 'Pick one build.'); } }, 'This one wins'),
+          h('button', { 'data-f': 'mwskip', onclick: () => saveHuman(S, { winner: { skip: true } }, msg) }, 'Let the agents\' vote decide'), msg));
+    }
+    return null;
+  }
+
+  // Your own scores for the refined builds, kept apart from the agents'.
+  function myFinal(S) {
+    if (!S.refined || !ENDED.includes(S.phase)) return null;
+    const F = (S.human && S.human.final) || { builds: {} };
+    const msg = h('span', { class: 'msg' });
+    const ids = Object.keys(S.refined);
+    const scoreSel = (key, v) => field('select', key, { 'aria-label': 'score' }, v == null ? '' : v, h('option', { value: '' }, '–'), Array.from({ length: 10 }, (_, k) => h('option', { value: String(k + 1) }, String(k + 1))));
+    return h('div', { class: 'myfinal' }, h('h3', {}, 'Your scores', h('small', { class: 'note' }, ' optional, kept apart from the agents\'')),
+      h('div', { class: 'reports' }, ids.map(id => h('div', {}, h('b', {}, `${label(S, id)}'s build`), ' ', scoreSel(`mf:${id}`, (F.builds[id] || {}).score), field('input', `mf:n:${id}`, { type: 'text', placeholder: 'note' }, (F.builds[id] || {}).note || '')))),
+      h('div', { class: 'actions' }, h('button', { class: 'go', 'data-f': 'mfsave', onclick: () => saveHuman(S, { final: { builds: Object.fromEntries(ids.map(id => [id, { score: drafts.has(`mf:${id}`) ? drafts.get(`mf:${id}`) : (F.builds[id] || {}).score ?? '', note: drafts.has(`mf:n:${id}`) ? drafts.get(`mf:n:${id}`) : (F.builds[id] || {}).note || '' }])) } }, msg) }, 'Save my scores'), msg));
   }
 
   // ---- Research ----
@@ -585,7 +784,8 @@
   function field(tag, key, attrs, saved, ...kids) {
     const e = h(tag, { ...attrs, 'data-f': key }, ...kids);
     const v = drafts.has(key) ? drafts.get(key) : saved;
-    if (e.type === 'checkbox') e.checked = !!v; else if (v != null) e.value = String(v);
+    if (e.type === 'radio') e.checked = drafts.get(key) === attrs.value;
+    else if (e.type === 'checkbox') e.checked = !!v; else if (v != null) e.value = String(v);
     e.addEventListener(e.type === 'checkbox' || tag === 'select' ? 'change' : 'input', () => drafts.set(key, e.type === 'checkbox' ? e.checked : e.value));
     return e;
   }
@@ -654,12 +854,12 @@
       return out;
     };
     return h('section', { class: 'sec rate', id: 'sec-rate', 'data-a': 'sec-rate' },
-      h('h2', {}, 'Your look at the results', h('span', { class: 'n' }, 'the idea and its execution scored apart; all optional, saved with the run')),
+      h('h2', {}, 'Your look at the results', h('span', { class: 'n' }, S.refined ? 'the idea scored on its own (score the builds in the final vote above); all optional, saved with the run' : 'the idea and its execution scored apart; all optional, saved with the run')),
       h('div', { class: 'scrollx', 'data-s': 'rate' }, h('table', { class: 'rate' },
         h('thead', {}, h('tr', {}, h('th', {}, ''), S.winners.map(id => h('th', {}, t(id))))),
         h('tbody', {},
           h('tr', { class: 'ideasrow' }, h('th', {}, 'The idea itself'), S.winners.map(id => h('td', {}, scoreSel(`rt:i:${id}`, (R.ideas[id] || {}).score), field('input', `rt:in:${id}`, { type: 'text', placeholder: 'note' }, (R.ideas[id] || {}).note || '')))),
-          S.agents.map(a => h('tr', {}, h('th', {}, `${a.label}'s build`), S.winners.map(id => {
+          S.refined ? null : S.agents.map(a => h('tr', {}, h('th', {}, `${a.label}'s build`), S.winners.map(id => {
             const o = (R.builds[a.id] || {})[id] || {};
             return h('td', {}, scoreSel(`rt:b:${a.id}:${id}`, o.score), field('input', `rt:bn:${a.id}:${id}`, { type: 'text', placeholder: 'note' }, o.note || ''));
           })))))),
@@ -724,7 +924,7 @@
     const blind = blindNow(S);
     // Not blind, but the person decides: the choice form comes after the vote.
     const choosing = !blind && S.decide === 'me' && S.phase === 'choose' && !(S.human && S.human.pick);
-    const kids = [head(S), phasePills(S, prog), asksBox(S), statusBox(S, prog), blind || S.phase === 'choose' ? null : results(S), blind ? null : pickSummary(S)];
+    const kids = [head(S), phasePills(S, prog), asksBox(S), statusBox(S, prog), blind ? null : yourTurn(S), blind || S.phase === 'choose' ? null : results(S), blind ? null : pickSummary(S)];
     if (S.brief_by) kids.push(sec('brief', 'Brief', S.goal ? `written by ${label(S, S.brief_by)} from your goal` : '',
       stepCard(S, `brief/${S.brief_by}`, label(S, S.brief_by), S.goal && S.steps[`brief/${S.brief_by}`] && S.steps[`brief/${S.brief_by}`].status === 'done'
         ? h('div', {}, h('p', { class: 'note' }, 'Your goal: ' + S.goal), h('div', { class: 'problem' }, S.problem)) : null)));
@@ -738,7 +938,13 @@
         }))));
     }
 
+    if (S.refine && !blind && S.reviews) kids.push(h('div', { class: 'round' }, 'Round 1', h('small', {}, 'ideas, vote, build')));
+    // While the person writes their own ideas or review, the agents' stay hidden, so the person's are their own.
+    const H = S.human || {}, live = !ENDED.includes(S.phase);
+    const hideIdeas = S.play && !H.ideas && live, hideReviews = S.review_by_me && !H.review && live;
+    const hidden = what => h('p', { class: 'note' }, `The agents' ${what} are hidden until you send yours (or skip), so that yours are your own.`);
     if (blind) kids.push(blindPick(S));
+    else if (hideIdeas) kids.push(sec('ideas', 'Ideas', `${S.ideas_per_agent} from each agent, and yours`, hidden('ideas')));
     else kids.push(sec('ideas', 'Ideas', `${S.ideas_per_agent} from each agent`, h('div', { class: 'cards' }, S.agents.map(a => {
       const mine = (S.ideas || []).filter(i => i.agent === a.id);
       const st = S.steps[`ideas/${a.id}`];
@@ -770,6 +976,13 @@
     if (choosing) kids.push(blindPick(S, 'sec-choose'));
     if (!blind && S.builds) {
       kids.push(sec('build', 'Build', `each agent alone, in its own branch, side by side · ${S.build_minutes} minutes each`, buildGrid(S)));
+    }
+    if (!blind && S.refine && (S.reviews || S.refine_skipped)) {
+      kids.push(h('div', { class: 'round' }, 'Round 2', h('small', {}, 'review, refine, final vote')));
+      kids.push(sec('review', 'Review', 'each agent reviewed the others\' builds without names, like a code review; ✓ marks the changes each builder chose to make',
+        S.refine_skipped ? h('p', { class: 'note' }, 'Skipped: ' + S.refine_skipped + '.') : hideReviews ? hidden('reviews') : reviewGrid(S)));
+      if (S.refined) kids.push(sec('refine', 'Refine', `each builder read the reviews and decided which changes to make, in its own branch · ${S.build_minutes} minutes each`, refineGrid(S)));
+      if (S.final_votes) kids.push(sec('final', 'Final vote', 'each agent scored the others\' refined builds from 1 to 10, without names; never its own', finalTable(S), myFinal(S)));
     }
 
     if (!blind) kids.push(ratings(S));

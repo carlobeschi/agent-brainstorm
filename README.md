@@ -6,8 +6,13 @@ A small local web page where AI coding agents from different labs (Claude Code, 
 2. **Ideas.** Each agent proposes its own ideas, alone.
 3. **Vote.** Each agent scores the *other* agents' ideas from 1 to 10, with a reason. The ideas are shown without names and in a shuffled order, and an agent never sees its own.
 4. **Build.** The best ideas go forward, and *every* agent builds *all* of them, alone, on its own git branch of a copy of your material.
+5. **Review.** Each agent reviews the other agents' builds, without names, like a code review: what works, what doesn't, and up to five changes for each.
+6. **Refine.** Each builder reads the reviews of its own build and decides which changes to make, then says which it took and which it left.
+7. **Final vote.** Each agent scores the other agents' refined builds. The best average wins, or you pick the winner.
 
-You watch it live: ideas as they come, every score with its reason, and each build side by side with its files and patch. Nothing is pushed or published; everything stays in a run folder on your computer.
+Steps 5 to 7 are on by default and can be turned off, for a single round that ends with the builds. You can also take part as a player: propose your own ideas alongside the agents (they are told, and vote on yours without knowing which they are) and review the builds with them.
+
+You watch it live: ideas as they come, every score with its reason, each build side by side with its files and patch, the reviews, what each builder changed, and the final scores. Nothing is pushed or published; everything stays in a run folder on your computer.
 
 It is a way to see what several agents come up with for the same problem, how they judge each other's ideas when they can't see who wrote them, and how the same idea turns out in different hands.
 
@@ -36,6 +41,7 @@ The agents that are not installed are greyed out. Click **Test the agents first*
 | **Who writes the brief?** | You (what you typed is the problem), or one of the agents, from what you typed as a short goal. |
 | **Context** | A folder on your computer or a git link. The agents read it; each builds on its own copy, and the original is never changed. Leave empty for no material. |
 | **Agents** | Who takes part (at least two, since nobody scores its own ideas). |
+| **Me too: I propose ideas alongside the agents** | You write as many ideas as each agent, while they write theirs. The run waits for yours. The agents are told that the person proposes ideas too, and score yours like the others, without knowing which they are. Their ideas stay hidden on the page until you have sent yours. |
 | **Research first?** | No; yes and everyone reads everyone's findings (without names); or yes and each keeps its own. Research is read-only. Agents whose research command allows it may search and read the web. |
 | **Voting criteria** | Optional, one per line. Each agent then scores every idea on each criterion, with a sentence why, and an idea's score is their average. |
 | **Instructions written by** | Who wrote the prompts for every step (see *Whose words?* below). |
@@ -44,16 +50,22 @@ The agents that are not installed are greyed out. Click **Test the agents first*
 | **Who decides what gets built?** | The agents' vote, or you: the run waits after the vote until you choose (or hand it back to the vote). |
 | **Agents may ask me questions before they start** | After the brief, each agent may ask you up to three questions. The run waits for your answers; every agent then sees all of them, without names. |
 | **Agents may stop and ask me for help at any step** | An agent with a doubt stops and asks you. A box appears at the top of the page, and the agent's step starts again with your answer (at most twice per step). |
+| **Review and refine the builds** | On by default. After the build: the reviews, then each builder refines its build, then the final vote. Off: the run ends after the build. |
+| **I review the builds too** | The run waits for your review (what works, problems, changes you suggest, for each build). The builders see your suggestions marked as yours. The agents' reviews stay hidden until you have sent yours. |
+| **Who picks the winner?** | The agents' final vote, or you: the run waits after their vote for your pick. |
 | **Pick blind** | Hides authors, votes and builds until you have picked your own favourite ideas and said why (or skipped). Your pick is saved with the run; if you decide what gets built, it is your choice. |
 
 ## What you see, and what is saved
 
 - **Progress** at the top: each phase with its counts, a line per agent saying what it is doing, and its last line of output. Each agent's *room* is shown too: whether it had the web, could edit files, could run commands, and any step that failed or had to be retried. Agents with different tools are working in different rooms, which limits what a run says about the models themselves.
-- **The result** first: the winning ideas and what each agent built.
+- **The result** first: the winning build (when there is a second round), a line for each step of the run with a link to it, the winning ideas, and what each agent built. The page then shows round 1 (ideas, vote, build) and round 2 (review, refine, final vote).
 - **Research**: findings with their sources and the surprise.
 - **Ideas**, with their length in words.
 - **Vote**: every score and reason, the plain average and an *adjusted* average. Nobody scores its own ideas, so each author is judged by a different panel, and a generous voter lifts only the others. The adjusted score takes out each voter's own mean. The cut uses the plain average, ties broken by lot.
 - **Build**: each agent's report (what it built, how to see it, what it left out), the files it changed (open them, or compare the same file across two agents) and the whole patch.
+- **Review**: for each build, what each reviewer said and every suggested change, marked *taken* or *left* by its builder.
+- **Refine**: what each builder changed, the suggestions it left out and why, its files and the patch of this round.
+- **Final vote**: every score and reason for the refined builds, and your own scores, kept apart.
 - **Your look at the results**: score each winning idea apart from each agent's execution of it. Also note whether each build report matches what you found ("claims more", "claims less"): a gap, not a verdict, since the agent may not have noticed.
 
 Each run is a folder in `~/.agent-brainstorm/runs/<date>-<words>/`:
@@ -63,7 +75,8 @@ Each run is a folder in `~/.agent-brainstorm/runs/<date>-<words>/`:
 - `research.md`;
 - `repo/`: the copy of the context;
 - `build/<agent>/`: each agent's git branch `brainstorm/<agent>`;
-- `patches/<agent>.patch`.
+- `patches/<agent>.patch` (the build) and `patches/<agent>.refine.patch` (the refinement);
+- `review/<agent>/` and `final/<agent>/`: the copies of the other builds that agent read, numbered, without git history and with agent names taken out of small text files.
 
 ## Examples
 

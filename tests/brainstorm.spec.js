@@ -95,9 +95,9 @@ test('a whole brainstorm from the page: ideas, anonymous vote, every agent build
   await expect(page.locator('h2', { hasText: 'Research' })).toBeVisible();
   await expect(page.locator('summary', { hasText: '2 findings' })).toHaveCount(2);
   // a idea 2 and b idea 2 both get 9 from the one other voter: both go forward.
-  await expect(page.locator('tr.win')).toHaveCount(2);
-  await expect(page.locator('tr.win')).toContainText(['idea 2', 'idea 2']);
-  await expect(page.locator('tr.win td', { hasText: 'own' })).toHaveCount(2);
+  await expect(page.locator('#sec-vote tr.win')).toHaveCount(2);
+  await expect(page.locator('#sec-vote tr.win')).toContainText(['idea 2', 'idea 2']);
+  await expect(page.locator('#sec-vote tr.win td', { hasText: 'own' })).toHaveCount(2);
   await page.locator('.files a', { hasText: 'plan-a.md' }).click();
   await expect(page.locator('#file pre')).toHaveText('# a');
 
@@ -251,13 +251,13 @@ test('a blind run from the page: the pick comes first, then votes (raw and adjus
   // Nothing about authors or votes yet: only the shuffled ideas.
   await expect(page.locator('h2', { hasText: 'Your blind pick' })).toBeVisible();
   await expect(page.locator('label.pick')).toHaveCount(4);
-  await expect(page.locator('table.vote')).toHaveCount(0);
+  await expect(page.locator('#sec-vote table.vote')).toHaveCount(0);
   await expect(page.locator('#sec-results')).toHaveCount(0);
   await expect(page.locator('label.pick', { hasText: 'Agent' })).toHaveCount(0);
   await page.locator('label.pick', { hasText: 'a idea 1' }).locator('input').check();
   await page.fill('#pickwhy', 'it reads well');
   await page.getByRole('button', { name: 'Save my pick and show the vote' }).click();
-  await expect(page.locator('table.vote')).toBeVisible();
+  await expect(page.locator('#sec-vote table.vote')).toBeVisible();
   await expect(page.locator('.mypick')).toContainText('a idea 1');
   await expect(page.locator('.mypick')).toContainText('(blind)');
   await expect(page.locator('small.adj').first()).toContainText('adjusted');
@@ -327,7 +327,7 @@ test('where the person steps in: the run waits for the person to choose what get
   await page.getByRole('button', { name: 'Start' }).click();
   await expect(page.locator('.headline', { hasText: 'Your turn' })).toBeVisible({ timeout: 60000 });
   // The vote is shown, nothing is being built, and the run waits.
-  await expect(page.locator('table.vote')).toBeVisible();
+  await expect(page.locator('#sec-vote table.vote')).toBeVisible();
   await expect(page.locator('#sec-build')).toHaveCount(0);
   const id = (await (await api('/api/runs')).json()).find(r => r.problem === 'You choose').id;
   await new Promise(r => setTimeout(r, 1000));
@@ -580,4 +580,54 @@ test('second round off: the run ends after the build, as before', async () => {
   expect(S.phase).toBe('done');
   expect(S.reviews).toBeNull();
   expect(Object.keys(S.steps).filter(k => /^(review|refine|final)\//.test(k))).toEqual([]);
+});
+
+test('from the page: the steps of the run, then the person plays along, reviews, and picks the winner', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.goto(`${BASE}/#k=${key}`);
+  await page.selectOption('#example', '');
+  await page.fill('#problem', 'Page play');
+  await page.fill('#context', '');
+  for (const x of ['Agent C', 'bad']) await page.locator('.agent', { hasText: x }).locator('input').uncheck();
+  await page.fill('#ideas', '1');
+  await page.fill('#top', '1');
+  await page.fill('#criteria', '');
+  await page.selectOption('#research', 'off');
+  await page.selectOption('#decide', 'agents');
+  await page.uncheck('#blind'); await page.uncheck('#ask');
+  // The list of steps follows the choices.
+  const flow = page.locator('ol.flow');
+  await page.uncheck('#refine');
+  await expect(flow).toHaveText(/^1\. Ideas2\. Vote3\. Build$/);
+  await expect(page.locator('#reviewme')).toBeDisabled();
+  await page.check('#refine'); await page.check('#play'); await page.check('#reviewme'); await page.selectOption('#finalby', 'me');
+  await expect(flow).toContainText('1. Ideas yours too');
+  await expect(flow).toContainText('4. Review you too');
+  await expect(flow).toContainText('6. Final vote you pick');
+  await page.getByRole('button', { name: 'Start' }).click();
+  // Your ideas: the agents' stay hidden until yours are in.
+  const mine = page.locator('#sec-myideas');
+  await expect(mine).toBeVisible({ timeout: 30000 });
+  await expect(page.locator('#sec-ideas')).toContainText('hidden until you send yours');
+  await mine.locator('input[placeholder="A short title"]').fill('My idea 2');
+  await mine.locator('textarea').fill('Something of mine');
+  await mine.getByRole('button', { name: 'Send my ideas' }).click();
+  // Your review.
+  const rev = page.locator('#sec-myreview');
+  await expect(rev).toBeVisible({ timeout: 30000 });
+  await expect(page.locator('#sec-review')).toContainText('hidden until you send yours');
+  await rev.getByLabel('Agent A: changes you suggest').fill('a change from me');
+  await rev.getByRole('button', { name: 'Send my review' }).click();
+  // Your pick of the winner, after the agents' final vote.
+  const win = page.locator('#sec-mywinner');
+  await expect(win).toBeVisible({ timeout: 30000 });
+  await expect(page.locator('#sec-final table.vote')).toBeVisible();
+  await win.locator('label', { hasText: 'Agent B\'s build' }).locator('input').check();
+  await win.getByRole('button', { name: 'This one wins' }).click();
+  await expect(page.locator('.headline')).toContainText('The winner is Agent B\'s build, your pick', { timeout: 30000 });
+  await expect(page.locator('.winner')).toContainText('the agents\' vote had picked Agent A');
+  await expect(page.locator('ol.story')).toContainText('1 idea from you');
+  await expect(page.locator('#sec-review')).toContainText('a change from me');
+  await expect(page.locator('#sec-review li', { hasText: 'a change from me' })).toContainText('You');
+  await expect(page.locator('.round')).toHaveCount(2);
 });
