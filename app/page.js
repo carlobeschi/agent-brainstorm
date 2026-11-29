@@ -653,7 +653,8 @@
           h('button', { 'data-f': 'mrskip', onclick: () => saveHuman(S, { review: { skip: true } }, msg) }, 'Skip: the agents\' reviews are enough'), msg));
     }
     if (pickNow(S)) {
-      const ids = S.final_ranking.map(r => r.agent);
+      // In the agents' order, not the ranking: the order must not give their vote away.
+      const ids = S.agents.map(a => a.id).filter(id => S.final_ranking.some(r => r.agent === id));
       const scoreSel = id => field('select', `mw:s:${id}`, { 'aria-label': `${label(S, id)}'s build: your score` }, '', h('option', { value: '' }, 'score –'), Array.from({ length: 10 }, (_, k) => h('option', { value: String(k + 1) }, String(k + 1))));
       const send = async body => {
         const sc = Object.fromEntries(ids.map(id => [id, { score: drafts.get(`mw:s:${id}`) || '', note: '' }]));
