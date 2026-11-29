@@ -558,6 +558,8 @@ test('the person takes part: ideas alongside the agents, a review of the builds,
   expect(fs.readFileSync(path.join(S.dir, 'steps', 'vote', 'a.prompt.md'), 'utf8')).toContain('the other agents and the person following this run');
   expect(fs.readFileSync(path.join(S.dir, 'steps', 'ideas', 'a.prompt.md'), 'utf8')).toContain('The person following this run is proposing ideas too');
   expect(S.winners).toEqual(['you-1']); // "idea 2" gets the fake voters' 9
+  // The review prompt lists the files in each copy: some agents cannot list a folder.
+  expect(fs.readFileSync(path.join(S.dir, 'steps', 'review', 'a.prompt.md'), 'utf8')).toContain('build-1: BRAINSTORM.md, plan-b.md');
   await api(`/api/runs/${id}/human`, { method: 'POST', body: JSON.stringify({ review: { builds: { a: { works: 'clear', problems: 'slow', suggestions: 'make it faster\n\nadd sound' } } } }) });
   S = await waitFor(id, x => x.waiting_for === 'your pick of the winner');
   expect(S.suggestions.a.slice(-2)).toEqual([{ id: 'a/you/1', reviewer: 'you', text: 'make it faster' }, { id: 'a/you/2', reviewer: 'you', text: 'add sound' }]);
