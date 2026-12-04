@@ -4,12 +4,16 @@
 // few slides before each replay. Agent text is always set as text, never as HTML.
 (() => {
   const DEMO = window.DEMO || { runs: [] };
+  window.DEMO = DEMO;
+  // Read-only: page.js draws no "Your turn" view, no forms, no stop button, and
+  // speaks of "the person" rather than "you".
+  DEMO.readonly = true;
   if (!location.hash.includes('k=')) location.hash = 'k=demo';
   const LENGTH = 90000; // a whole run replays in about a minute and a half, at 1x
   let playing = null; // { run, t0, speed }
 
   // ---- The saved run as it was at a moment of the replay ----
-  const PHASES = ['brief', 'questions', 'research', 'ideas', 'vote', 'choose', 'build'];
+  const PHASES = ['brief', 'questions', 'research', 'ideas', 'vote', 'choose', 'build', 'review', 'refine', 'final'];
   function stateAt(run, now) {
     const S = run.state, start = Date.parse(S.started), end = Date.parse(S.finished || S.started);
     const speed = Math.max(1e-3, (end - start) / LENGTH) * playing.speed;
@@ -39,22 +43,56 @@
     if (S.decide === 'me' && allDone('vote') && !Object.keys(X.steps).some(k => k.startsWith('build/'))) phase = 'choose';
     X.phase = over ? S.phase : phase;
     const shownBy = p => a => done(`${p}/${a}`);
+    const at = x => !!(x && x.at && Date.parse(x.at) <= r); // the person had sent it by now
+    const begun = p => Object.keys(X.steps).some(k => k.startsWith(p + '/'));
+    const reached = p => PHASES.indexOf(phase) >= PHASES.indexOf(p);
     if (S.research) X.research = Object.fromEntries(Object.entries(S.research).filter(([a]) => shownBy('research')(a)));
-    X.ideas = S.ideas && S.ideas.filter(i => shownBy('ideas')(i.agent));
+    // The person's own ideas (play along) show once they had sent them.
+    X.ideas = S.ideas && S.ideas.filter(i => i.agent === 'you' ? over || at((S.human || {}).ideas) : shownBy('ideas')(i.agent));
     if (X.ideas && !X.ideas.length) X.ideas = null;
     if (!(over || allDone('vote'))) {
       // Each agent's scores show once its vote is in, as live; the totals only after the last.
       X.votes = Object.fromEntries(Object.entries(S.votes || {}).filter(([a]) => shownBy('vote')(a)));
       for (const k of ['ranking', 'winners', 'voter_means', 'agents_winners', 'tie_at_cut']) X[k] = null;
     }
-    if (!over && X.winners_by) X.winners_by = allDone('vote') && phase === 'build' ? S.winners_by : null;
-    X.builds = S.builds && (over || phase === 'build') ? Object.fromEntries(Object.entries(S.builds).filter(([a]) => over || done(`build/${a}`))) : null;
+    if (!over && X.winners_by) X.winners_by = allDone('vote') && reached('build') ? S.winners_by : null;
+    X.builds = S.builds && (over || reached('build')) ? Object.fromEntries(Object.entries(S.builds).filter(([a]) => over || done(`build/${a}`))) : null;
+    // Round 2, as it was live: each review, refinement and final score once its step is done,
+    // the suggestions when the refining starts, the final ranking after the last final vote.
+    if (!over) {
+      const by = (obj, p) => Object.fromEntries(Object.entries(obj).filter(([a]) => done(`${p}/${a}`)));
+      X.reviews = S.reviews && begun('review') ? Object.fromEntries(Object.entries(S.reviews).map(([b, rv]) => [b, by(rv, 'review')])) : null;
+      X.suggestions = S.suggestions && begun('refine') ? S.suggestions : null;
+      X.refined = S.refined && begun('refine') ? by(S.refined, 'refine') : null;
+      X.final_votes = S.final_votes && begun('final') ? by(S.final_votes, 'final') : null;
+      if (!allDone('final')) for (const k of ['final_ranking', 'final_winner', 'final_tie', 'final_winner_by', 'agents_final_winner']) X[k] = null;
+      if (!(begun('build') && allDone('build'))) X.refine_skipped = null;
+    }
     const iso = t => new Date(wall(Date.parse(t))).toISOString();
     X.questions = (S.questions || []).filter(q => Date.parse(q.asked) <= r).map(q => q.answered && Date.parse(q.answered) <= r ? { ...q, asked: iso(q.asked), answered: iso(q.answered) } : { ...q, asked: iso(q.asked), answer: null, answered: null });
     // An agent waiting for an answer shows as asking, as it did live.
     for (const q of X.questions) if (!q.answered && X.steps[q.step]) X.steps[q.step].status = 'asking';
-    if (X.human) { if (X.human.pick && !(Date.parse(X.human.pick.at) <= r)) X.human.pick = null; if (!over) X.human.ratings = null; }
-    if (!over) X.error = null;
+    if (X.human) {
+      const H = X.human;
+      if (H.pick && !at(H.pick)) H.pick = null;
+      if (!over) {
+        H.ratings = null;
+        for (const k of ['ideas', 'review', 'final']) if (H[k] && !at(H[k])) H[k] = null;
+        if (H.winner && !at(H.winner)) {
+          H.winner = null;
+          // Until the person picked, the agents' final vote held.
+          if (X.final_ranking && S.final_winner_by === 'you') { X.final_winner = S.agents_final_winner; X.final_winner_by = 'agents'; X.agents_final_winner = null; }
+        }
+      }
+    }
+    // Where the run waited for the person, as it did live.
+    if (!over) {
+      const H = X.human || {};
+      X.waiting_for = S.play && allDone('ideas') && !begun('vote') && !H.ideas ? 'your ideas'
+        : S.review_by_me && allDone('review') && !begun('refine') && !H.review ? 'your review'
+          : S.final_decide === 'me' && allDone('final') && !H.winner ? 'your pick of the winner' : null;
+      X.error = null;
+    }
     return X;
   }
 
@@ -68,7 +106,7 @@
     if ((opts.method || 'GET') !== 'GET') return json({ error: 'This is a demo: it replays a saved run. Install the app to run your own.' }, 400);
     if (p[0] === 'agents') return json({ file: 'demo', out: 'demo', presets: [], instructions: [{ id: 'claude', label: 'Claude' }], agents: [] });
     if (p[0] !== 'runs') return json({ error: 'not in the demo' }, 404);
-    if (!playing) return json([]);
+    if (!playing) return p.length === 1 ? json([]) : json({ error: 'No replay is playing.' }, 404);
     const S = stateAt(playing.run, Date.now());
     if (p.length === 1) return json([{ id: S.id, problem: S.problem.slice(0, 160), phase: S.phase, started: S.started, agents: S.agents.map(a => a.label) }]);
     if (p[2] === 'file') {
@@ -89,6 +127,7 @@
   const bar = h('div', { class: 'replaybar', hidden: '' });
 
   function home() {
+    if (DEMO.close) DEMO.close(); // the page stops polling before the replay goes away
     playing = null; bar.hidden = true; deck.hidden = false;
     deck.replaceChildren(h('div', { class: 'slide' },
       h('h1', {}, DEMO.title || 'agent-brainstorm, a demo'),

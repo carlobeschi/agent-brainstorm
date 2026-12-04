@@ -21,7 +21,7 @@ The app has a lean flow and optional interactive layers.
 - **Lean (the default).** Every check-in below is left to the agents. You press Start and the run goes from start to finish on its own, with nobody at the screen.
 - **Interactive.** Each setting you turn on adds one place where the run stops and waits for you. You can add one, several or all of them.
 
-A run has five moments where a person can take part, plus two ways for the agents to come to you. Each has a setting on the start form.
+A run has several moments where a person can take part, plus two ways for the agents to come to you. Each has a setting on the start form.
 
 | Moment | Leave it to the agents | Do it yourself | Setting |
 |---|---|---|---|
@@ -31,7 +31,12 @@ A run has five moments where a person can take part, plus two ways for the agent
 | **4. What gets built** | The ideas with the best average go forward. | The run stops after the vote and waits for you to choose, before or after seeing the vote. | **Who decides what gets built?** (with **Pick blind** to choose without seeing authors or votes) |
 | **Questions before the start** | Each agent works from the brief as it is. | Each agent may ask you up to three questions before any work starts. You answer each one, or let the agents decide. Every agent then sees all the questions and answers, without names. | **Agents may ask me questions before they start** |
 | **Help at any step** | An agent with a doubt decides by itself. | An agent with a doubt stops and asks you. A box appears at the top of the run page, and the tab title shows how many questions are waiting. When you answer, the agent's step starts again with your answer. | **Agents may stop and ask me for help at any step** |
-| **5. The final judgement** | There is no agent vote on the builds: you see them side by side with their reports. | Score each idea apart from each agent's execution, and note whether each report matches what you found. | **Your look at the results**, at the end of the run page |
+| **Your own ideas** | Only the agents propose ideas. | You propose ideas too, at the same time. The agents are told, and vote on yours like on each other's, without knowing which are yours. | **I propose ideas alongside the agents** |
+| **5. Reviewing the builds** | Each agent reviews the other agents' builds, without names, and suggests changes. Each builder decides which to make. | You review the builds too. The builders see your suggestions, marked as yours, and still decide which to make. | **I review the builds too** |
+| **6. The winner** | The agents score the refined builds; the best average wins. | The run waits after their vote, and you pick the winner. You can also add your own scores, kept apart from theirs. Their scores and their winner stay hidden until you have picked. | **Who picks the winner?** |
+| **7. The final judgement** | Nothing more. | Score each idea apart from its execution, and note whether each report matches what you found. | **Your look at the results**, in the run page's **Your turn** view |
+
+Every setting in this table except the context is in the form's **Customize run** panel, under *Where you step in* or *The steps*. On the run page, everything you do is in the **Your turn** view, which opens by itself when the run waits for you.
 
 Two more settings shape a run without being check-ins: **Instructions written by** (whose words the agents follow at every step) and **Words per idea, at most**.
 
@@ -41,7 +46,7 @@ Two more settings shape a run without being check-ins: **Instructions written by
 
 - Pick an example, or type a one-line goal and let an agent write the brief.
 - Leave "Who decides" on the agents' vote, and press Start.
-- Watch it live, or come back to the result at the top of the page: the winning ideas, each agent's build, and the files it changed.
+- Watch it live in **Now**, or come back later: a finished run opens on its **Result**, with the winning ideas, each agent's build, and the files it changed. **Steps** has every step's detail.
 
 **Level 1: you set the frame.**
 
@@ -50,7 +55,7 @@ Two more settings shape a run without being check-ins: **Instructions written by
 
 **Level 2: you choose what gets built.**
 
-- Set **Who decides what gets built?** to *Me*. After the vote, the run stops with "Your turn" at the top.
+- Set **Who decides what gets built?** to *Me*. After the vote, the run stops with "Your turn" at the top, and the **Your turn** view opens with the ideas to choose from.
 - You see every score with its reason, choose the ideas to build, and press **Build these**. Or let the vote decide.
 - Your choice is saved, with what the agents would have picked.
 
@@ -64,7 +69,7 @@ Two more settings shape a run without being check-ins: **Instructions written by
 
 - Before the start, the run shows the agents' questions in a box at the top of the page and waits. Answer each one, or press **Let it decide**.
 - With help on, any agent can stop during research, ideas, the vote or the build to ask you something. Only the agent that asked hears your answer.
-- Every question and answer is kept in the run, in **Questions and answers** on the run page and in `state.json`.
+- Every question and answer is kept in the run, in **Questions** under **Steps** on the run page, and in `state.json`.
 - This is the role of a facilitator in a design sprint: you don't do the work, you remove the doubts that would send it the wrong way.
 
 Two limits to know:
@@ -74,9 +79,9 @@ Two limits to know:
 
 **Level 4: you judge the end result too.**
 
-- When the builds are done, fill in **Your look at the results**:
+- When the run is done, fill in **Your look at the results** in **Your turn** (one form, one Save):
   - a score for each idea;
-  - a score for each agent's take on it;
+  - a score for each agent's take on it (each refined build, when there was a second round);
   - whether each report "matches", "claims more" or "claims less" than you found.
 - Over several runs, this tells you whether the ideas that win votes are the ones that turn out well.
 

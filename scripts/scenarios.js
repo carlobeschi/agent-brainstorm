@@ -83,7 +83,8 @@ function pickOne(S) {
 
 // ---- One scenario ----
 async function play(api, sc, agents) {
-  const body = { ...sc.run, agents };
+  // The scenarios measure the first build, so the second round is off unless a scenario turns it on.
+  const body = { refine: false, ...sc.run, agents };
   if (body.brief_by === 'first') body.brief_by = agents[0];
   const { id } = await api('/api/runs', body);
   log(`${sc.id}: run ${id} started`);
