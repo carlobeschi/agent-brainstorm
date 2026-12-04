@@ -107,4 +107,4 @@ function tally(items, votes) {
   return rows.sort((a, b) => (b.mean ?? -1) - (a.mean ?? -1) || b.n - a.n || a.order - b.order);
 }
 
-module.exports = { LOOSE, refuseLoose, fill, agentEnv, killTree, stripAnsi, stamp, anonymise, parseIdeas, shuffled, ballot, parseScores, tally };
+module.exports = { NAMES, LOOSE, refuseLoose, fill, agentEnv, killTree, stripAnsi, stamp, anonymise, parseIdeas, shuffled, ballot, parseScores, tally };

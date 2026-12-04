@@ -1,0 +1,22 @@
+{
+  "_about": "A fictional study for trying study mode offline (node app/study.js example). The brief is invented; it names no real person.",
+  "study_id": "fictional-kite",
+  "cases": [
+    { "id": "kite", "brief": "I want to give my neighbour's nephew, who is 9 and likes the outdoors, a present for his birthday. Not a screen, not a book. Budget about 40 euros." }
+  ],
+  "repetitions": 1,
+  "x": "x",
+  "group": ["x", "y", "z"],
+  "conditions": ["solo_simple", "solo_process", "group"],
+  "agents": {
+    "x": { "model": "fake-x-1", "report": { "model": "^model: (\\S+)", "tokens": "^tokens used: ([\\d,]+)" }, "usd_per_mtok": 10 },
+    "y": { "model": "fake-y-1", "report": { "model": "^model: (\\S+)", "tokens": "^tokens used: ([\\d,]+)" }, "usd_per_mtok": 10 },
+    "z": { "model": "fake-z-1", "report": { "model": "^model: (\\S+)" } }
+  },
+  "criteria": ["would the person use it", "the facts and prices can be trusted", "it can be made well in the time"],
+  "solo_process": { "research_sessions": 1, "ideas": 9, "idea_sessions": 3, "top": 1, "builds": 2, "reviews_per_build": 2 },
+  "group_params": { "research": true, "ideas_per_agent": 3, "top": 1 },
+  "minutes": { "lookup": 1, "make": 1, "research": 1, "ideas": 1, "vote": 1, "build": 1, "review": 1, "refine": 1, "final": 1 },
+  "limits": { "max_calls": 100, "max_calls_per_trial": 40, "max_usd": null, "unknown_cost": "continue", "retries": 0 },
+  "seed": "fictional-1"
+}
