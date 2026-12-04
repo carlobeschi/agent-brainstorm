@@ -78,7 +78,7 @@
       return h('label', { class: 'agent' + (a.available ? '' : ' off') }, cb, h('span', {}, a.label, ' ', h('small', {}, a.available ? `${a.model || 'default model'}${a.web ? ' · web' : ''}` : 'not installed')));
     });
     const num = (id, v, min, max) => { const i = h('input', { type: 'number', id, min, max }); i.value = String(v); return i; };
-    const ideas = num('ideas', saved.ideas_per_agent || 3, 1, 10), top = num('top', saved.top || 2, 1, 10), mins = num('mins', saved.build_minutes || 30, 1, 180);
+    const ideas = num('ideas', saved.ideas_per_agent || 3, 1, 10), top = num('top', saved.top || 1, 1, 10), mins = num('mins', saved.build_minutes || 30, 1, 180);
     const research = h('select', { id: 'research' },
       h('option', { value: 'off' }, 'No: start from the ideas'),
       h('option', { value: 'shared' }, 'Yes, and everyone reads everyone\'s findings'),
@@ -105,7 +105,7 @@
     finalBy.value = saved.final_decide === 'me' ? 'me' : 'agents';
     // Every setting behind "Customize run" back to its default.
     const resetHidden = () => {
-      ideas.value = '3'; top.value = '2'; mins.value = '30'; research.value = 'off'; criteria.value = ''; maxWords.value = '0'; briefBy.value = '';
+      ideas.value = '3'; top.value = '1'; mins.value = '30'; research.value = 'off'; criteria.value = ''; maxWords.value = '0'; briefBy.value = '';
       decide.value = 'agents'; blind.checked = false; ask.checked = false; help.checked = false; playMe.checked = false;
       refine.checked = true; reviewMe.checked = false; finalBy.value = 'agents'; instr.value = defInstr;
     };
@@ -122,7 +122,7 @@
       // An example starts from the defaults, so no setting hidden in "Customize run" is left over from before.
       resetHidden();
       problem.value = x.problem; context.value = x.context || ''; research.value = x.research || 'off';
-      criteria.value = (x.criteria || []).join('\n'); ideas.value = String(x.ideas_per_agent || 3); top.value = String(x.top || 2); mins.value = String(x.build_minutes || 30);
+      criteria.value = (x.criteria || []).join('\n'); ideas.value = String(x.ideas_per_agent || 3); top.value = String(x.top || 1); mins.value = String(x.build_minutes || 30);
       redraw();
     });
     const msg = h('span', { class: 'msg' }), checkOut = h('div', { class: 'note' });
@@ -170,7 +170,7 @@
         research.value !== 'off' && (research.value === 'shared' ? 'research, shared' : 'research, kept apart'),
         Number(ideas.value) !== 3 && `${ideas.value} ideas each`,
         Number(maxWords.value) > 0 && `at most ${maxWords.value} words`,
-        Number(top.value) !== 2 && `${top.value} to build`,
+        Number(top.value) !== 1 && `${top.value} to build`,
         nCrit && plural(nCrit, 'criterion').replace('criterions', 'criteria'),
         Number(mins.value) !== 30 && `${mins.value} min to build`,
         !refine.checked && 'no round 2',

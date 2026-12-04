@@ -371,7 +371,7 @@ test('where the person steps in: the run waits for the person to choose what get
   await page.selectOption('#research', 'off');
   await page.selectOption('#decide', 'me');
   await page.uncheck('#blind');
-  await expect(page.locator('details.custom .chip')).toContainText(['1 to build', 'you choose what gets built']);
+  await expect(page.locator('details.custom .chip')).toContainText(['2 ideas each', 'you choose what gets built']);
   await page.getByRole('button', { name: 'Start' }).click();
   await expect(page.locator('.headline', { hasText: 'Your turn' })).toBeVisible({ timeout: 60000 });
   // Your turn opens by itself on the choice.

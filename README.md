@@ -49,7 +49,7 @@ The form shows only what every run needs: the problem, the context, the agents, 
 | **Research first?** | No; yes and everyone reads everyone's findings (without names); or yes and each keeps its own. Research is read-only. Agents whose research command allows it may search and read the web. |
 | **Voting criteria** | Optional, one per line. Each agent then scores every idea on each criterion, with a sentence why, and an idea's score is their average. |
 | **Instructions written by** | Who wrote the prompts for every step (see *Whose words?* below). |
-| **Ideas per agent / to carry forward / minutes to build** | The size of the run. |
+| **Ideas per agent / to carry forward / minutes to build** | The size of the run. One idea goes forward by default, so each agent builds one thing; with two, each agent builds both. |
 | **Words per idea, at most** | Optional cap, to test whether longer pitches win votes. |
 | **Who decides what gets built?** | The agents' vote, or you: the run waits after the vote until you choose (or hand it back to the vote). |
 | **Agents may ask me questions before they start** | After the brief, each agent may ask you up to three questions. The run waits for your answers; every agent then sees all of them, without names. |

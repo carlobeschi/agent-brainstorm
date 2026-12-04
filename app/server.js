@@ -92,7 +92,7 @@ async function api(req, res, url) {
     if (b.brief_by && !agents.some(a => a.id === b.brief_by)) return send(res, 400, { error: 'The agent that writes the brief must be one of the agents taking part.' });
     if (agents.length < 2) return send(res, 400, { error: 'Pick at least two agents: each votes only on the others\' ideas.' });
     const ideas = int(b.ideas_per_agent, 1, 10, 3);
-    const top = int(b.top, 1, 10, 2);
+    const top = int(b.top, 1, 10, 1);
     if (top > ideas * (agents.length - 1)) return send(res, 400, { error: `Carrying ${top} forward needs more ideas: each agent only sees the others' ideas.` });
     let run;
     try {
