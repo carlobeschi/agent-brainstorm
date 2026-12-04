@@ -148,6 +148,10 @@ The outcome step runs the code each agent wrote, with `node --test` in a scratch
 
 The report (Markdown and JSON) is saved next to the runs, and the runs themselves show up on the page as usual. Cost is not measured: with subscriptions a run uses quota, not money.
 
+## Study mode
+
+For research: the same brief done three ways (one agent alone in one pass; the same agent alone through research, ideas, scoring, build, reviews in fresh sessions, refinement and a final choice; a group through this app's own steps), then a blind A/B export for people to judge. A frozen manifest, a record of every call (what it saw, what it replied, time, tokens and cost or "unknown"), limits that stop a study, resume, one renderer for every package, and people's votes kept apart from the agents'. Command line only: `node app/study.js`. It never runs real agents without `--real`. Try it offline with fake agents: `node app/study.js example`. Everything is in [docs/STUDY.md](docs/STUDY.md).
+
 ## An online demo
 
 Nothing runs online: the agents need your computer. What can go online is a replay. `scripts/build-demo.js` turns a few saved runs into a static page: a short set of slides for each run, then the app's own page replaying the run, sped up to about a minute and a half. Nothing on it can start, answer or stop anything.
@@ -218,6 +222,7 @@ Never put API keys in `agents.json` or the page. Give them through the environme
 | `BRAINSTORM_AGENTS` | `~/.agent-brainstorm/agents.json` if present, else `app/agents.json` |
 | `BRAINSTORM_INSTRUCTIONS` | `~/.agent-brainstorm/instructions` |
 | `BRAINSTORM_OPEN` | open the browser at start (Mac) |
+| `BRAINSTORM_STUDIES` | `~/.agent-brainstorm/studies`: where `node app/study.js freeze` puts studies |
 | `BRAINSTORM_WEB_PROBE` | the page "Test the agents first" reads (`https://example.com`) |
 
 ## Develop
@@ -228,7 +233,7 @@ npx playwright install chromium
 npm run check   # lint, type check, tests
 ```
 
-The tests drive the real app and page against fake agents (`tests/fixtures/brainstorm/fake.js`). They never call a model, so they are free and offline.
+The tests drive the real app and page against fake agents (`tests/fixtures/brainstorm/fake.js`); study mode's tests use `examples/study/fake-agent.js` and need no browser. They never call a model, so they are free and offline.
 
 ## Origin
 
