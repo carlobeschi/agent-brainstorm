@@ -315,3 +315,202 @@ test('the fictional example runs offline from the command line', async () => {
   expect(Object.values(res.trials)).toEqual(['complete', 'complete', 'complete']);
   expect(fs.existsSync(path.join(res.export, 'public', 'README.txt'))).toBe(true);
 });
+
+// ---- Retrying a failed call, only by a person's decision (the lab's 429 at refine) ----
+
+const G = 'case-1-r1-group';
+const raw = dir => fs.readFileSync(path.join(dir, 'calls.jsonl'), 'utf8');
+const starts = dir => calls(dir).filter(c => c.type === 'start');
+
+test('a 429 at refine: preview, authorised retry, later steps run, nothing earlier is made again', async () => {
+  const { dir, R } = await runStudy({ conditions: ['solo_simple', 'group'] }, { z: 'once429:refine' });
+  const failed = `${G}/refine/z`;
+  expect(R.trials[G].status).toBe('incomplete');
+  const f1 = ends(dir).find(c => c.id === failed);
+  expect(f1.status).toBe('failed');
+  // Running again does not retry by itself: the failure stays the answer.
+  const n0 = starts(dir).length;
+  expect((await new S.Study(dir).run()).trials[G].status).toBe('incomplete');
+  expect(starts(dir).length).toBe(n0);
+  // Preview: no call, no file changed; the whole plan, what is reused, retried and still to run.
+  const before = raw(dir), resBefore = fs.readFileSync(path.join(dir, 'results.json'), 'utf8');
+  const plan = S.retryPlan(dir, failed);
+  expect(plan.errors).toEqual([]);
+  expect(raw(dir)).toBe(before);
+  expect(fs.readFileSync(path.join(dir, 'results.json'), 'utf8')).toBe(resBefore);
+  expect(fs.existsSync(path.join(dir, 'retries.jsonl'))).toBe(false);
+  const state = Object.fromEntries(plan.steps.flatMap(s => s.calls.map(c => [c.id.slice(G.length + 1), c.state])));
+  expect(state).toMatchObject({ 'research/x': 'reuse', 'build/z': 'reuse', 'review/y': 'reuse', 'refine/x': 'reuse', 'refine/z': 'retry', 'final/x': 'to run', 'final/z': 'to run' });
+  expect(plan.call).toMatchObject({ id: failed, attempt: 1, status: 'failed' });
+  expect(plan.call.stderr_tail).toMatch(/RESOURCE_EXHAUSTED/);
+  expect(plan.budget.calls_made_in_trial).toBe(18);
+  // The CLI preview says nothing was done.
+  const log = []; const orig = console.log; console.log = s => log.push(s);
+  try { await S.main(['retry', dir, '--call', failed]); } finally { console.log = orig; }
+  expect(JSON.parse(log.join('\n')).preview).toMatch(/no call was made/);
+  expect(raw(dir)).toBe(before);
+  // Authorising needs a code (never a name) and a reason; it makes no call.
+  expect(() => S.applyRetry(dir, failed, { by: 'Jane Doe', reason: '429' })).toThrow(/never a name/);
+  expect(() => S.applyRetry(dir, failed, { by: 'lab1', reason: ' ' })).toThrow(/--reason/);
+  const a = S.applyRetry(dir, failed, { by: 'lab1', reason: 'provider quota error 429; quota reset' });
+  expect(raw(dir)).toBe(before);
+  expect(a.authorised).toMatchObject({ call: failed, for_attempt: 1, failed_status: 'failed', by: 'lab1' });
+  // Asking twice is refused.
+  expect(() => S.applyRetry(dir, failed, { by: 'lab1', reason: 'again' })).toThrow(/already authorised/);
+  // The run: one new attempt of refine/z, then the final vote; nothing else is made again.
+  const R2 = await new S.Study(dir).run();
+  expect(R2.trials[G].status).toBe('complete');
+  expect(R2.trials[G].retries).toEqual([a.authorised.id]);
+  const newStarts = starts(dir).slice(n0).map(s => `${s.id.slice(G.length + 1)}#${s.attempt}`);
+  expect(newStarts.sort()).toEqual(['final/x#1', 'final/y#1', 'final/z#1', 'refine/z#2']);
+  // The log is only added to: the earlier lines are there, byte for byte, the failed attempt included.
+  expect(raw(dir).startsWith(before)).toBe(true);
+  const att = calls(dir).filter(c => c.id === failed && c.type === 'end');
+  expect(att.map(c => [c.attempt, c.status])).toEqual([[1, 'failed'], [2, 'ok']]);
+  expect(att[1].retry_of).toMatchObject({ attempt: 1, status: 'failed', authorised: a.authorised.id, by: 'lab1', reason: /429/ });
+  expect(att[1]).toMatchObject({ model_requested: 'fake-z-1', model_reported: 'fake-z-1' });
+  expect(typeof att[1].tokens).toBe('number');
+  expect(att[1].started && att[1].ended).toBeTruthy();
+  // Every attempt counts: 18 + 1 + 3 calls in the trial.
+  expect(R2.trials[G].usage.calls).toBe(22);
+  expect(S.audit(dir).errors).toEqual([]);
+  // A call that has now succeeded cannot be retried.
+  expect(() => S.applyRetry(dir, failed, { by: 'lab1', reason: 'again' })).toThrow(/succeeded \(attempt 2\)/);
+  // The export: the key holds the chain of accepted versions, with the failed attempt apart.
+  const x = S.exportStudy(dir, { seed: 'r1' });
+  expect(x.key.chains[G].accepted.find(c => c.id === failed)).toMatchObject({ attempt: 2, retry_of: expect.objectContaining({ attempt: 1 }) });
+  expect(x.key.chains[G].failed_attempts).toEqual([expect.objectContaining({ id: failed, attempt: 1, status: 'failed' })]);
+  expect(S.verifyExport(x.dir).errors).toEqual([]);
+  for (const f of S.listFiles(path.join(x.dir, 'public'))) expect(f.path).not.toMatch(/group|solo/);
+});
+
+test('a crash during the retry is recorded as interrupted, and only a new authorisation tries again', async () => {
+  const { dir } = await runStudy({ conditions: ['group'] }, { z: 'once429:refine' });
+  const failed = `${G}/refine/z`;
+  const a = S.applyRetry(dir, failed, { by: 'lab1', reason: '429' });
+  // The process dies right after attempt 2 started: a start line, no end.
+  const f1 = ends(dir).find(c => c.id === failed);
+  S.appendChained(path.join(dir, 'calls.jsonl'), { type: 'start', id: failed, attempt: 2, phase: 'refine', agent: 'z', mode: 'build', prompt_sha256: f1.prompt_sha256, retry_of: { attempt: 1, authorised: a.authorised.id }, t: new Date().toISOString() });
+  expect(S.retryPlan(dir, failed).errors.join('\n')).toMatch(/started and never finished/);
+  const n0 = starts(dir).length;
+  const R = await new S.Study(dir).run();
+  expect(R.trials[G].status).toBe('incomplete');
+  expect(starts(dir).length).toBe(n0);
+  expect(ends(dir).filter(c => c.id === failed).pop()).toMatchObject({ attempt: 2, status: 'interrupted' });
+  // Running again still makes no call.
+  await new S.Study(dir).run();
+  expect(starts(dir).length).toBe(n0);
+  // A new authorisation, for attempt 2, gives attempt 3.
+  const b = S.applyRetry(dir, failed, { by: 'lab1', reason: 'crash during the retry' });
+  expect(b.authorised.for_attempt).toBe(2);
+  expect((await new S.Study(dir).run()).trials[G].status).toBe('complete');
+  expect(calls(dir).filter(c => c.id === failed && c.type === 'end').map(c => [c.attempt, c.status])).toEqual([[1, 'failed'], [2, 'interrupted'], [3, 'ok']]);
+  expect(S.audit(dir).errors).toEqual([]);
+  expect(S.readLog(path.join(dir, 'retries.jsonl')).map(r => r.for_attempt)).toEqual([1, 2]);
+  expect(S.readLog(path.join(dir, 'trial-history.jsonl'))).toHaveLength(2);
+});
+
+test('a failed build that left files: refused until --restore, which keeps them on a branch', async () => {
+  const { dir } = await runStudy({ conditions: ['group'] }, { z: 'partial429:refine' });
+  const failed = `${G}/refine/z`;
+  const f1 = ends(dir).find(c => c.id === failed);
+  expect(f1.artifact.changed).toBe(true);
+  const folder = path.join(dir, f1.cwd);
+  expect(execFileSync('git', ['show', '--name-only', '--format=', f1.artifact.after_commit], { cwd: folder, encoding: 'utf8' })).toMatch(/partial\.md/);
+  expect(S.retryPlan(dir, failed).errors.join('\n')).toMatch(/changed files .* add --restore/s);
+  const p = S.retryPlan(dir, failed, { restore: true });
+  expect(p.errors).toEqual([]);
+  expect(p.folder.restore.back_to).toBe(f1.artifact.before_commit);
+  // Something else in the folder: refused, with or without --restore, and nothing overwritten.
+  fs.writeFileSync(path.join(folder, 'stray.txt'), 'by hand');
+  expect(S.retryPlan(dir, failed, { restore: true }).errors.join('\n')).toMatch(/changes no call recorded[\s\S]*stray\.txt/);
+  expect(() => S.applyRetry(dir, failed, { by: 'lab1', reason: '429', restore: true })).toThrow(/retry refused/);
+  expect(fs.readFileSync(path.join(folder, 'stray.txt'), 'utf8')).toBe('by hand');
+  fs.unlinkSync(path.join(folder, 'stray.txt'));
+  const a = S.applyRetry(dir, failed, { by: 'lab1', reason: '429', restore: true });
+  expect(a.authorised.restored).toMatchObject({ partial_commit: f1.artifact.after_commit, back_to: f1.artifact.before_commit });
+  const git = (...args) => execFileSync('git', args, { cwd: folder, encoding: 'utf8' }).trim();
+  expect(git('rev-parse', 'HEAD')).toBe(f1.artifact.before_commit);
+  expect(git('rev-parse', a.authorised.restored.kept_on_branch)).toBe(f1.artifact.after_commit);
+  expect((await new S.Study(dir).run()).trials[G].status).toBe('complete');
+  expect(fs.existsSync(path.join(folder, 'partial.md'))).toBe(false);
+  expect(S.audit(dir).errors).toEqual([]);
+});
+
+test('retry refused: a reused reply changed, a version missing, a prompt that changed', async () => {
+  const one = await runStudy({ conditions: ['group'] }, { z: 'once429:refine' });
+  const failed = `${G}/refine/z`;
+  const rev = ends(one.dir).find(c => c.id === `${G}/review/x`);
+  fs.appendFileSync(path.join(one.dir, rev.reply_file), 'edited');
+  expect(S.retryPlan(one.dir, failed).errors.join('\n')).toMatch(/review\/x: its saved reply is missing or changed/);
+  expect(S.audit(one.dir).errors.join('\n')).toMatch(/review\/x attempt 1: reply file missing or changed/);
+  // A build folder that lost its history.
+  const two = await runStudy({ conditions: ['group'] }, { z: 'once429:refine' });
+  const bx = ends(two.dir).find(c => c.id === `${G}/build/x`);
+  fs.rmSync(path.join(two.dir, bx.cwd, '.git'), { recursive: true, force: true });
+  expect(S.retryPlan(two.dir, failed).errors.join('\n')).toMatch(/build\/x: the version it recorded .* is not in/);
+  // A prompt that would differ from the one recorded (here: forced; in practice, new app code).
+  const three = await runStudy({ conditions: ['group'] }, { z: 'once429:refine' });
+  S.applyRetry(three.dir, failed, { by: 'lab1', reason: '429' });
+  const before = raw(three.dir);
+  const orig = S.Study.prototype.call;
+  S.Study.prototype.call = function (T, o) { return orig.call(this, T, o.id === 'refine/z' ? { ...o, prompt: o.prompt + '\nchanged' } : o); };
+  try { await expect(new S.Study(three.dir).run()).rejects.toThrow(/something it depends on changed/); } finally { S.Study.prototype.call = orig; }
+  expect(raw(three.dir)).toBe(before);
+});
+
+test('retry refused by the limits, every attempt counted; an unknown cost is never zero', async () => {
+  const a = await runStudy({ conditions: ['group'], limits: { max_calls_per_trial: 18, unknown_cost: 'continue' } }, { z: 'once429:refine' });
+  expect(S.retryPlan(a.dir, `${G}/refine/z`).errors.join('\n')).toMatch(/made 18 calls, its max_calls_per_trial is 18/);
+  const b = await runStudy({ conditions: ['group'], limits: { max_calls_per_trial: 20, unknown_cost: 'continue' } }, { z: 'once429:refine' });
+  const pb = S.retryPlan(b.dir, `${G}/refine/z`);
+  expect(pb.errors).toEqual([]);
+  expect(pb.warnings.join('\n')).toMatch(/18 calls made \+ at least 4 to go > max_calls_per_trial 20/);
+  // The failed call printed no token count: its cost is unknown. With a money cap and the rule "stop", no retry.
+  const c = await runStudy({ conditions: ['group'], limits: { max_usd: 5, unknown_cost: 'stop' } }, { z: 'notokens:refine,once429:refine' });
+  expect(ends(c.dir).find(e => e.id === `${G}/refine/z`).usd).toBe('unknown');
+  expect(S.retryPlan(c.dir, `${G}/refine/z`).errors.join('\n')).toMatch(/unknown cost, and the frozen rule with max_usd is to stop/);
+  expect(() => S.applyRetry(c.dir, `${G}/refine/z`, { by: 'lab1', reason: '429' })).toThrow(/retry refused/);
+  // With "continue", allowed, and the preview says the cost is not counted as zero.
+  const d = await runStudy({ conditions: ['group'], limits: { max_usd: 5, unknown_cost: 'continue' } }, { z: 'notokens:refine,once429:refine' });
+  const pd = S.retryPlan(d.dir, `${G}/refine/z`);
+  expect(pd.errors).toEqual([]);
+  expect(pd.warnings.join('\n')).toMatch(/unknown cost; they are not counted as zero/);
+  expect(pd.budget.calls_with_unknown_cost).toBe(1);
+  // A changed manifest stops everything.
+  fs.appendFileSync(path.join(d.dir, 'manifest.json'), ' ');
+  expect(() => S.retryPlan(d.dir, `${G}/refine/z`)).toThrow(/changed after freezing/);
+  expect(S.audit(d.dir).errors.join('\n')).toMatch(/changed after freezing/);
+});
+
+test('a change of configuration is a derived study, with where it comes from and what changed', async () => {
+  const { dir, M } = await runStudy({ conditions: ['group'] }, { z: 'once429:refine' });
+  const out = tmp();
+  const s = spec({ conditions: ['group'] });
+  s.agents.z = { ...s.agents.z, model: 'fake-z-2' };
+  expect(() => S.deriveStudy(dir, { ...s, study_id: M.study_id }, { catalogue: cat(), out })).toThrow(/its own study_id/);
+  const f = S.deriveStudy(dir, s, { catalogue: cat(), out });
+  expect(f.manifest.derived_from).toMatchObject({ study_id: M.study_id, manifest_sha256: fs.readFileSync(path.join(dir, 'manifest.sha256'), 'utf8').trim(), changed: ['agents'] });
+  expect(f.manifest.derived_from.note).toMatch(/not a replica/);
+  expect(fs.existsSync(path.join(f.dir, 'calls.jsonl'))).toBe(false);
+});
+
+test('an incomplete study is not exported, unless --partial; the logs show any edit', async () => {
+  const { dir } = await runStudy({ compare: [['solo_simple', 'solo_process'], ['solo_simple', 'group']] }, { z: 'once429:refine' });
+  expect(() => S.exportStudy(dir)).toThrow(/not complete, so nothing is exported[\s\S]*solo_simple vs group/);
+  const x = S.exportStudy(dir, { partial: true, seed: 'p' });
+  expect(x.key.partial).toBe(true);
+  expect(x.key.excluded).toEqual([expect.objectContaining({ compare: ['solo_simple', 'group'] })]);
+  expect(Object.keys(x.key.chains).sort()).toEqual(['case-1-r1-solo_process', 'case-1-r1-solo_simple']);
+  expect(S.verifyExport(x.dir).errors).toEqual([]);
+  // Changing, removing or inserting a log line shows.
+  expect(S.audit(dir).errors).toEqual([]);
+  const file = path.join(dir, 'calls.jsonl');
+  const lines = raw(dir).split('\n').filter(Boolean);
+  fs.writeFileSync(file, [...lines.slice(0, 4), JSON.stringify({ ...JSON.parse(lines[4]), t: 'earlier' }), ...lines.slice(5)].join('\n') + '\n');
+  expect(S.audit(dir).errors.join('\n')).toMatch(/line 6: does not follow/);
+  fs.writeFileSync(file, [...lines.slice(0, 4), ...lines.slice(5)].join('\n') + '\n');
+  expect(S.audit(dir).errors.join('\n')).toMatch(/line 5: does not follow/);
+  fs.writeFileSync(file, lines.join('\n') + '\n');
+  expect(S.audit(dir).errors).toEqual([]);
+});

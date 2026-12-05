@@ -95,7 +95,11 @@ A JSON file. Everything has a default except the brief(s), `study_id`, `x` and (
 ```sh
 node app/study.js freeze spec.json            # → ~/.agent-brainstorm/studies/<study_id>/ (BRAINSTORM_STUDIES to change)
 node app/study.js run <study-dir> --real      # --real is required for any agent that is not a fake
-node app/study.js export <study-dir> --forms 2 [--seed s] [--redact]
+node app/study.js retry <study-dir> --call <call-id> [--restore]       # preview: no call, nothing changed
+node app/study.js retry <study-dir> --call <call-id> [--restore] --apply --by <code> --reason "…"
+node app/study.js audit <study-dir>          # manifest, logs and every prompt and reply against their hashes
+node app/study.js derive <study-dir> new-spec.json   # a new study when the configuration changes
+node app/study.js export <study-dir> --forms 2 [--seed s] [--redact] [--partial]
 node app/study.js verify <export-dir>
 node app/study.js vote <export-dir> --rater r1 --form form-… --item i-… --choice A|B|indifferent [--comment "…"]
 node app/study.js votes <export-dir> ballot.csv
@@ -109,7 +113,7 @@ node app/study.js example                     # the fictional example, offline, 
 
 `manifest.json` (and its sha256), frozen before anything runs: the cases and their hashes, the conditions, a sample of every step's prompt with its hash, X and the group, each agent's commands (with the model filled in), the environment variable names it may see (never values), its declared access, the parameters, minutes, limits and package rules, the seed, the trial plan in its drawn order, the rules (below), what cannot be verified, and the code version (commit, and hashes of `study.js`, `engine.js`, `common.js`). A study is never re-frozen: a changed manifest is refused.
 
-`calls.jsonl`, one start and one end line per call: the trial, condition, step and agent; the prompt file and its hash; the files in the working folder at the start, with hashes (what the call could see); the earlier calls whose outputs are in the prompt; the reply file and its hash; status (`ok`, `failed`, `timed_out`, `truncated`, `empty`, `stopped`, `interrupted`, `not_started`) and the original reason (exit code, signal, timeout); times; model asked and model reported (or "unverifiable"); tokens and cost (or "unknown"); for builds and refinements, the git commit before and after and every file's hash. Every prompt, reply and error output is in `calls/`.
+`calls.jsonl`, one start and one end line per attempt (an attempt that was followed by another is an `attempt-end` line; the attempt that counts is the last `end`): the trial, condition, step and agent; the prompt file and its hash; the files in the working folder at the start, with hashes (what the call could see); the earlier calls whose outputs are in the prompt; the reply file and its hash; status (`ok`, `failed`, `timed_out`, `truncated`, `empty`, `stopped`, `interrupted`, `not_started`) and the original reason (exit code, signal, timeout); times; model asked and model reported (or "unverifiable"); tokens and cost (or "unknown"); for builds and refinements, the git commit before and after and every file's hash. Every prompt, reply and error output is in `calls/`.
 
 `results.json`: per trial, its status and reasons, each step with its calls, the agents' decisions (ideas, ballots, votes, ranking, ties, reviews, suggestions, which were taken, final votes and winner), use (calls, tokens, cost, time, models reported) and the package report. A summary per condition, and the differences between conditions (models, access, sessions). The agents' votes are a record of the process, kept apart from people's votes.
 
@@ -121,15 +125,96 @@ node app/study.js example                     # the fictional example, offline, 
 - Ties: broken by a seeded shuffle only if the condition's `tie` is `seeded`; with `incomplete`, a tie stops the trial. Recorded either way.
 - Budget: before each call, the call counts (counted when calls start, so parallel calls count), the trial's time and the known spending plus reservations are checked. Calls already running can take spending past `max_usd`, and unknown costs can't be added up, so the cap is not absolute.
 - With `max_usd` set and `unknown_cost: "stop"`, no call starts once any cost is unknown. With CLI agents that print no token counts, that means the study stops after the first call: use `max_calls` as the cap instead, with `max_usd: null` or `unknown_cost: "continue"`, and say so.
+- A failed call is made again only when a person authorises it with `retry --apply` (below). The failed attempt stays in the log as it was, and every attempt counts towards the limits.
+- A change of agent, model, command, access, prompt or limits is a derived study (`derive`), not a retry.
 - Resume: running a study again reuses every call that returned (its saved reply, if its prompt is the same; a changed prompt is refused). A call that was running when the study stopped is `interrupted` and the trial is incomplete, unless `resume_interrupted` is `rerun`. Reviewers and voters always get copies of the recorded version of each build, so a resumed study shows them what it showed before.
 - Packages are never edited, except by `--redact` at export, which is recorded.
 - Generated code and pages are never run.
+
+## Retrying a failed call
+
+Running a study again never retries a failure: the failed call is reused as a failure and the trial stays incomplete. To try it again (for example after a provider's 429 quota error), a person looks at the preview, then authorises one new attempt.
+
+1. Preview. Makes no call and changes no file:
+
+   ```sh
+   node app/study.js retry <study-dir> --call case-1-r1-group/refine/gemini
+   ```
+
+   ```json
+   {
+     "preview": "no call was made and nothing was changed",
+     "ok": true,
+     "errors": [],
+     "warnings": [],
+     "call": { "id": "case-1-r1-group/refine/gemini", "attempt": 1, "status": "failed", "why": "exit 1",
+               "model_requested": "…", "model_reported": "…",
+               "stderr_tail": "Error: RESOURCE_EXHAUSTED (429): quota exceeded …" },
+     "trial": { "id": "case-1-r1-group", "condition": "group", "status": "incomplete", "reasons": ["refine: refine/gemini exit 1"] },
+     "steps": [
+       { "phase": "research", "calls": [{ "id": "case-1-r1-group/research/claude", "state": "reuse", "attempt": 1 }, "…"] },
+       "…",
+       { "phase": "refine", "calls": [{ "id": "…/refine/claude", "state": "reuse" }, { "id": "…/refine/gemini", "state": "retry", "attempt": 1 }, "…"] },
+       { "phase": "final", "calls": [{ "id": "…/final/claude", "state": "to run" }, "…"] }
+     ],
+     "folder": { "path": "trials/case-1-r1-group/work/gemini", "head": "d9a7…", "before": "d9a7…", "after": "d9a7…", "failed_attempt_changed_files": false },
+     "budget": { "calls_made_in_study": 18, "max_calls": 200, "calls_made_in_trial": 18, "max_calls_per_trial": 60,
+                 "calls_left_to_make_at_least": 4, "usd_known": 0.27, "calls_with_unknown_cost": 0, "max_usd": null,
+                 "unknown_cost": "stop", "earlier_trial_minutes": 3.1, "max_trial_minutes": 240 },
+     "same_study": "The retry uses the frozen manifest … To change any of them, make a derived study (derive).",
+     "next": "node app/study.js retry <study-dir> --call case-1-r1-group/refine/gemini --apply --by <your code> --reason \"<why>\""
+   }
+   ```
+
+   `steps` is the whole rest of the trial: every call that returned and will be reused, the one retried, and every call still to make. A call that failed and is not the one named stays failed: the trial will stop there.
+
+2. Authorise. Records who (a code, never a name), why, and which attempt; makes no call:
+
+   ```sh
+   node app/study.js retry <study-dir> --call case-1-r1-group/refine/gemini --apply --by lab1 --reason "429 quota error; quota reset at 10:00"
+   ```
+
+   ```json
+   { "authorised": "retry-590fbb3e", "call": "case-1-r1-group/refine/gemini", "attempt": 2, "restored": null, "warnings": [],
+     "next": "node app/study.js run <study-dir> --real" }
+   ```
+
+   It appends to `retries.jsonl` (the authorisation, with the manifest hash, the plan's hash, the limits as they stood, and the warnings shown) and to `trial-history.jsonl` (the trial's result before the retry), and sets the trial to run again.
+
+3. Run. `run` makes attempt 2 of that call only, reuses everything that returned, and goes on with the later steps. The new attempt's lines carry `retry_of` (the failed attempt, its status and reason, the authorisation, who and why), with its own status, times, model asked and reported, tokens and cost (or "unknown").
+
+Refused, with the reason, and nothing changed:
+
+- the call succeeded, was never started (a limit stopped it), or has an unfinished later attempt (run the study once so it is recorded as `interrupted`, then retry that attempt);
+- a retry of that attempt is already authorised and not used, or the trial is complete;
+- a call to be reused has lost or changed its saved reply, or a build's recorded version is no longer in its folder;
+- the failed call's folder holds changes no call recorded, or is not where the failed attempt left it;
+- the failed attempt changed files (a build or refinement cut off part way) and `--restore` was not given. With `--restore`, the partial work stays on a branch `study-failed/<attempt>-<call>` in that folder and the folder goes back to the commit before the attempt: nothing is deleted;
+- the study has made `max_calls`, the trial `max_calls_per_trial` (every attempt counted), the known spending has reached `max_usd`, or the trial has used its `max_trial_minutes` (time of earlier runs counted);
+- with `max_usd` set and `unknown_cost: "stop"`, any call so far has an unknown cost. With `unknown_cost: "continue"` the retry is allowed and the preview warns that unknown costs are not counted as zero.
+
+At run time, the retried call's prompt must be the one recorded: if anything it depends on changed (an input, a file list, a newer version of the app's code), the run stops with an error before making the call. A crash during the retry leaves a start line with no end; the next run records it as `interrupted` and makes no call; a new `retry --apply` for that attempt is needed.
+
+## Derived studies
+
+A retry always uses the frozen manifest. To change an agent, a model, a command, access, a prompt, a limit or anything else in it, make a new study from a new spec:
+
+```sh
+node app/study.js derive <study-dir> new-spec.json
+```
+
+The new study is frozen like any other, with its own `study_id`, and its manifest has `derived_from`: the parent's id and manifest hash, the parts that changed (`agents`, `limits`, `prompts`, …) and a note that it is not a replica. No call or result is carried over. Whether its results can be compared with the parent's is for the lab to decide; the tool does not claim it.
+
+## Audit
+
+`audit <study-dir>` checks the manifest against its hash, the three logs (`calls.jsonl`, `retries.jsonl`, `trial-history.jsonl`) and every prompt and reply file against the hash in its log line. Each log line carries `prev`, the hash of the line before it, so a changed, removed or inserted line shows. Lines written before chaining (studies from the first version) have no `prev`; they are accepted only at the start of a file, and listed in `notes`.
 
 ## The export
 
 `exports/<id>/public/` is for raters; `exports/<id>/private/` (folder 0700, files 0600) holds the key and, later, the answers.
 
-- One item per case, repetition and comparison: by default solo_simple vs group and solo_process vs group. A comparison where either side is incomplete (or breaks the schema with `on_violation: exclude`) is left out, with the reason in the key.
+- One item per case, repetition and comparison: by default solo_simple vs group and solo_process vs group. If any comparison has a side that is incomplete (or breaks the schema with `on_violation: exclude`), nothing is exported and the reasons are listed. With `--partial`, only the complete comparisons are exported; the rest are listed in the key under `excluded`, and the key says `partial: true`.
+- Before export, `audit` must pass, and each trial's chain is checked: every call the trial needs has an accepted (`ok`) attempt, the final folder is at the commit its last accepted build or refinement left, and every package file equals that commit's file. The chain goes into the private key (`chains`: accepted attempts with their commits and reply hashes, and the failed attempts kept apart); `verify` recomputes it. Conditions never appear on the public side.
 - Forms (`--forms`, default 2): in the first, a random half of the items show the first condition as A; every next form flips all positions; item order is shuffled in each. Item and form ids are random (`i-1a2b3c4d`, `form-…`), never derived from conditions.
 - An item: `brief.txt`, `A/` and `B/` (the package files), `A.html` and `B.html` (the one renderer). Each form has `form.json` and a `ballot.csv` to fill in.
 - The group's package appears in both comparisons. The key lists it under `repeated_packages`, and the raters' `README.txt` tells them a package can repeat. A rater can recognise it.
@@ -149,6 +234,15 @@ node app/study.js example                     # the fictional example, offline, 
 - `run` refuses agents that are not fakes unless `--real` is given: real agents can cost money, and a person must agree the budget first.
 - Keys are never in the spec, the manifest or the logs. Agents' outputs, however, can contain anything: check the export's warnings before sharing it.
 
+## Known limits
+
+- A retry needs the agent's CLI and the app's code to produce the same prompt as before. Updating the app between the failure and the retry can change a prompt; the run then stops with an error, and the way on is a derived study.
+- If an agent has no pinned model, its CLI's default model can change between attempts; the preview warns, and the served model is only as checkable as the CLI's output (often "unverifiable").
+- A call that returned `ok` is never retried, even if a person thinks its answer was poor.
+- The chain of logs shows edits to a log; it does not stop someone who rewrites a whole log and its chain. Keep a copy of the hashes (for example the export key) elsewhere.
+- Only the failed call is retried. If its trial has another failed call, the trial stops there again; that call needs its own retry after.
+- Calls already running when a limit is reached are not stopped, so spending can pass `max_usd`; unknown costs cannot be added up.
+
 ## Not verified live
 
-Everything above is tested offline with fake agents (`tests/study.spec.js`, `examples/study/fake-agent.js`). Not yet checked with the real CLIs: what each prints that a `report` pattern could read; whether the solo prompts work as well with them as the app's prompts do; how long each condition takes and costs; whether access is really equal (Codex can run commands in builds, Claude and Gemini cannot, as the catalogue stands).
+Everything above is tested offline with fake agents (`tests/study.spec.js`, `examples/study/fake-agent.js`, which can fail once with a 429-like error, leave partial files, or print no token count). The retry has not been tried with a real provider's quota error. Not yet checked with the real CLIs: what each prints that a `report` pattern could read; whether the solo prompts work as well with them as the app's prompts do; how long each condition takes and costs; whether access is really equal (Codex can run commands in builds, Claude and Gemini cannot, as the catalogue stands).
