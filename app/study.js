@@ -136,7 +136,8 @@ function studyAgent(cat, over) {
   };
 }
 
-function freezeSpec(spec, { catalogue, out }) {
+/** @param {any} spec @param {{ catalogue: any[], out: string, derivedFrom?: any }} o */
+function freezeSpec(spec, { catalogue, out, derivedFrom = null }) {
   if (!spec || typeof spec !== 'object') throw new StudyError('the spec must be a JSON object');
   const text = JSON.stringify(spec);
   if (SECRETISH.test(text)) throw new StudyError('the spec seems to hold a key or a secret; keys go in the environment, never in the spec');
@@ -204,7 +205,7 @@ function freezeSpec(spec, { catalogue, out }) {
   const plan = shuffled(frozenCases.flatMap(c => Array.from({ length: repetitions }, (_, r) => conditions.map(k => ({ trial_id: `${c.id}-r${r + 1}-${k}`, case: c.id, rep: r + 1, condition: k })))).flat(), `${seed}:plan`);
   const roles = { x, group: conditions.includes('group') ? group : [] };
   const manifest = {
-    schema: SCHEMA, study_id: id, created: now(), seed,
+    schema: SCHEMA, study_id: id, created: now(), seed, derived_from: derivedFrom,
     code: codeVersion(),
     cases: frozenCases, repetitions, conditions, compare, roles, agents,
     params: { solo_simple: simple, solo_process: proc, group: grp, criteria, max_words: Number(spec.max_words) || 0 },
@@ -238,6 +239,8 @@ const RULES = [
   'Budget: before each call the counts and known spending are checked against the limits. Calls running in parallel, and costs that are unknown, can take spending past max_usd: the cap is not absolute.',
   'With max_usd set and unknown_cost "stop", no call starts once any cost is unknown.',
   'Resume: a call that returned is never made again; its saved reply is reused if its prompt is the same. A call that was running when the study stopped is "interrupted": the trial is incomplete unless resume_interrupted is "rerun".',
+  'A failed call is made again only when a person authorises it for that call and attempt (retry --apply, with who and why). The failed attempt stays in the log as it was; the new attempt is linked to it, and every attempt counts towards the limits.',
+  'A change of agent, model, prompt, access or limits is never a retry: it is a derived study, with its own manifest and a record of where it comes from.',
   'A package that breaks the schema is flagged ("flag") or left out of the export ("exclude"), as package.on_violation says. It is never edited, except by an explicit --redact at export, which is recorded.',
   'Generated code and pages are never run by the study. The only page it makes is its own rendering of each README.md, as text, with no script.',
 ];
@@ -464,12 +467,15 @@ class Study {
     this.callsFile = path.join(dir, 'calls.jsonl');
     this.ends = new Map(); this.starts = new Map();
     this.spent = { calls: 0, usd_known: 0, usd_unknown_calls: 0, reserved: 0 };
-    if (fs.existsSync(this.callsFile)) for (const line of fs.readFileSync(this.callsFile, 'utf8').split('\n').filter(Boolean)) {
-      const r = JSON.parse(line);
+    // Every attempt counts towards the limits: the accepted ones ("end") and the earlier ones ("attempt-end").
+    for (const r of readLog(this.callsFile)) {
       if (r.type === 'start') this.starts.set(r.id, r);
-      if (r.type === 'end') { this.ends.set(r.id, r); this.count(r); }
+      if (r.type === 'end') this.ends.set(r.id, r);
+      if (r.type === 'end' || r.type === 'attempt-end') this.count(r);
     }
     this.launched = this.spent.calls;
+    // Retries a person authorised (node app/study.js retry ... --apply), oldest first.
+    this.auths = readLog(path.join(dir, 'retries.jsonl')).filter(r => r.type === 'retry-authorised');
     const rf = path.join(dir, 'results.json');
     this.R = fs.existsSync(rf) ? readJson(rf) : { schema: SCHEMA, study_id: manifest.study_id, manifest_sha256: digest, trials: {} };
     if (this.R.manifest_sha256 !== digest) throw new StudyError('results.json belongs to another manifest');
@@ -482,7 +488,13 @@ class Study {
   }
 
   save() { writePriv(path.join(this.dir, 'results.json'), JSON.stringify(this.R, null, 2) + '\n'); }
-  log(rec) { fs.appendFileSync(this.callsFile, JSON.stringify(rec) + '\n', { mode: 0o600 }); }
+  log(rec) { appendChained(this.callsFile, rec); }
+
+  // An authorised retry of this call's attempt that has not been used yet.
+  pendingRetry(fullId, attempt) {
+    const s = this.starts.get(fullId);
+    return this.auths.filter(a => a.call === fullId && a.for_attempt === attempt && !(s && s.attempt > attempt)).pop() || null;
+  }
 
   // Why a new call may not start, or null.
   budgetStop(T) {
@@ -490,7 +502,7 @@ class Study {
     // Counted when a call starts, so calls running in parallel count too.
     if (this.launched >= L.max_calls) return `the study reached max_calls (${L.max_calls})`;
     if (T.launched >= L.max_calls_per_trial) return `the trial reached max_calls_per_trial (${L.max_calls_per_trial})`;
-    if (L.max_trial_minutes && Date.now() - T.t0 > L.max_trial_minutes * 60000) return `the trial passed max_trial_minutes (${L.max_trial_minutes})`;
+    if (L.max_trial_minutes && Date.now() - T.t0 + (T.earlier_wall_ms || 0) > L.max_trial_minutes * 60000) return `the trial passed max_trial_minutes (${L.max_trial_minutes})`;
     if (L.max_usd != null) {
       if (this.spent.usd_unknown_calls && L.unknown_cost === 'stop') return 'a cost is unknown, and with max_usd set the rule is to stop';
       if (this.spent.usd_known + this.spent.reserved + (L.reserve_usd_per_call || 0) > L.max_usd) return `known spending plus reservations would pass max_usd (${L.max_usd})`;
@@ -505,29 +517,51 @@ class Study {
     const minutes = this.M.minutes[phase];
     const promptSha = sha256(prompt);
     T.calls.push(fullId);
-    // Resume: a call that returned is never made again.
-    const prior = this.ends.get(fullId);
-    if (prior) {
-      if (prior.prompt_sha256 !== promptSha) throw new StudyError(`resume: the prompt of ${fullId} is not the one recorded; this would not be the same study`);
-      if (build && prior.status === 'ok' && prior.artifact) {
-        // The folder must still hold that version (later steps may have added to it).
-        let kept = false; try { git(cwd, 'merge-base', '--is-ancestor', prior.artifact.after_commit, 'HEAD'); kept = true; } catch {}
-        if (!kept) throw new StudyError(`resume: ${fullId}'s folder is not as the record left it`);
-      }
-      this.addUsage(T, prior);
-      if (prior.made) T.launched++;
-      return { ok: prior.status === 'ok', why: prior.why, text: prior.status === 'ok' ? stripAnsi(fs.readFileSync(path.join(this.dir, prior.reply_file), 'utf8')).trim() : '', record: prior, reused: true };
-    }
-    let attempt = 1;
-    if (this.starts.has(fullId)) {
-      const was = this.starts.get(fullId);
-      const rec = { type: 'end', id: fullId, attempt: was.attempt, status: 'interrupted', why: 'the study stopped while this call was running', made: true, usd: 'unknown', prompt_sha256: was.prompt_sha256, t: now() };
-      if (this.M.limits.resume_interrupted !== 'rerun' || was.prompt_sha256 !== promptSha) {
+    // Resume: a call that returned is never made again. Its latest attempt is in "ends"; a later start
+    // without an end means the study stopped while that attempt was running.
+    let prior = this.ends.get(fullId);
+    const lastStart = this.starts.get(fullId);
+    let attempt = 1, retryOf = null;
+    if (lastStart && (!prior || lastStart.attempt > prior.attempt)) {
+      const rec = { type: 'end', id: fullId, attempt: lastStart.attempt, phase, agent: agentId, status: 'interrupted', why: 'the study stopped while this call was running', made: true, tokens: 'unknown', usd: 'unknown', prompt_sha256: lastStart.prompt_sha256, retry_of: lastStart.retry_of || null, t: now() };
+      if (this.M.limits.resume_interrupted !== 'rerun' || lastStart.prompt_sha256 !== promptSha) {
         this.log(rec); this.ends.set(fullId, rec); this.count(rec); this.addUsage(T, rec); T.launched++; this.launched++;
         return { ok: false, why: rec.why, text: '', record: rec };
       }
-      this.log({ ...rec, type: 'attempt-end', id: `${fullId}#${was.attempt}` }); this.count(rec); this.addUsage(T, rec); T.launched++; this.launched++;
-      attempt = was.attempt + 1;
+      this.log({ ...rec, type: 'attempt-end' }); this.count(rec); this.addUsage(T, rec); T.launched++; this.launched++;
+      attempt = lastStart.attempt + 1;
+      prior = null;
+    }
+    if (prior) {
+      if (prior.prompt_sha256 !== promptSha) throw new StudyError(`resume: the prompt of ${fullId} is not the one recorded (something it depends on changed); this would not be the same study`);
+      const auth = prior.status !== 'ok' ? this.pendingRetry(fullId, prior.attempt) : null;
+      if (!auth) {
+        if (prior.status === 'ok') {
+          const reply = path.join(this.dir, prior.reply_file);
+          if (!fs.existsSync(reply) || sha256(fs.readFileSync(reply)) !== prior.output_sha256) throw new StudyError(`resume: the saved reply of ${fullId} is missing or changed`);
+          if (build && prior.artifact) {
+            // The folder must still hold that version (later steps may have added to it).
+            let kept = false; try { git(cwd, 'merge-base', '--is-ancestor', prior.artifact.after_commit, 'HEAD'); kept = true; } catch {}
+            if (!kept) throw new StudyError(`resume: ${fullId}'s folder no longer holds the version it recorded`);
+          }
+        }
+        this.addUsage(T, prior);
+        if (prior.made) T.launched++;
+        return { ok: prior.status === 'ok', why: prior.why, text: prior.status === 'ok' ? stripAnsi(fs.readFileSync(path.join(this.dir, prior.reply_file), 'utf8')).trim() : '', record: prior, reused: true };
+      }
+      // A retry a person authorised: the failed attempt stays in the log as it was; this is a new one.
+      this.addUsage(T, prior); if (prior.made) T.launched++;
+      if (build) {
+        const want = auth.restored_to || (prior.artifact && prior.artifact.after_commit);
+        let head = null; try { head = git(cwd, 'rev-parse', 'HEAD'); } catch {}
+        if (want && head !== want) throw new StudyError(`retry: ${fullId}'s folder is at ${head}, not at ${want} as the retry was authorised; nothing was run`);
+      }
+      attempt = prior.attempt + 1;
+      retryOf = { attempt: prior.attempt, status: prior.status, why: prior.why, authorised: auth.id, by: auth.by, reason: auth.reason };
+    }
+    if (build) {
+      const dirty = git(cwd, 'status', '--porcelain');
+      if (dirty) throw new StudyError(`${fullId}: its folder holds changes that no call recorded; nothing was run, nothing overwritten:\n${dirty.split('\n').slice(0, 10).join('\n')}`);
     }
     for (;;) {
       const stop = this.budgetStop(T);
@@ -536,14 +570,15 @@ class Study {
         this.log(rec); this.ends.set(fullId, rec);
         return { ok: false, why: rec.why, text: '', record: rec };
       }
-      const r = await this.once(T, { fullId, attempt, phase, agent, mode, prompt, promptSha, cwd, minutes, inputs, build });
+      const r = await this.once(T, { fullId, attempt, phase, agent, mode, prompt, promptSha, cwd, minutes, inputs, build, retryOf });
+      retryOf = null;
       const retryable = r.record.status !== 'ok' && !['timed_out', 'truncated', 'stopped'].includes(r.record.status) && (!build || !r.record.artifact || !r.record.artifact.changed);
       if (r.record.status === 'ok' || !retryable || attempt > this.M.limits.retries || this.stopped) {
         this.ends.set(fullId, r.record);
         this.log(r.record);
         return r;
       }
-      this.log({ ...r.record, type: 'attempt-end', id: `${fullId}#${attempt}` });
+      this.log({ ...r.record, type: 'attempt-end' });
       attempt++;
     }
   }
@@ -558,7 +593,7 @@ class Study {
     T.usage.models[rec.agent || '?'] = [...new Set([...(T.usage.models[rec.agent || '?'] || []), m])];
   }
 
-  async once(T, { fullId, attempt, phase, agent, mode, prompt, promptSha, cwd, minutes, inputs, build }) {
+  async once(T, { fullId, attempt, phase, agent, mode, prompt, promptSha, cwd, minutes, inputs, build, retryOf = null }) {
     const base = path.join('calls', fullId.replace(/[^\w.-]+/g, '_') + (attempt > 1 ? `.a${attempt}` : ''));
     privDir(path.join(this.dir, 'calls'));
     writePriv(path.join(this.dir, base + '.prompt.md'), prompt);
@@ -567,8 +602,8 @@ class Study {
     const L = this.M.limits;
     this.spent.reserved += L.reserve_usd_per_call || 0;
     this.launched++; T.launched++;
-    this.log({ type: 'start', id: fullId, attempt, phase, agent: agent.id, mode, prompt_sha256: promptSha, t: now() });
-    this.starts.set(fullId, { attempt, prompt_sha256: promptSha });
+    this.log({ type: 'start', id: fullId, attempt, phase, agent: agent.id, mode, prompt_sha256: promptSha, retry_of: retryOf, t: now() });
+    this.starts.set(fullId, { attempt, prompt_sha256: promptSha, retry_of: retryOf });
     const t0 = now();
     const r = await exec(agent, mode, prompt, cwd, minutes * 60000, this.children);
     this.spent.reserved -= L.reserve_usd_per_call || 0;
@@ -604,7 +639,7 @@ class Study {
       stderr_file: r.stderr ? base + '.stderr.txt' : null,
       started: t0, ended: now(), ms: r.ms, status, why, exit_code: r.code, signal: r.signal, truncated: r.truncated,
       model_requested: agent.model_requested, model_reported: matchFirst(agent.report.model, both) || 'unverifiable',
-      tokens, usd, made: true, artifact, t: now(),
+      tokens, usd, made: true, artifact, retry_of: retryOf, t: now(),
     };
     this.count(rec); this.addUsage(T, rec);
     return { ok: status === 'ok', why, text, record: rec };
@@ -628,7 +663,11 @@ class Study {
   async trial(p) {
     const tdir = privDir(path.join(this.dir, 'trials', p.trial_id));
     const brief = this.M.cases.find(c => c.id === p.case).brief;
+    const before = this.R.trials[p.trial_id];
     const T = { ...p, status: 'running', reasons: [], started: now(), ended: null, t0: Date.now(), launched: 0, calls: [], phases: [], decisions: {},
+      // Time spent in earlier runs of this trial (before a retry) counts towards max_trial_minutes.
+      earlier_wall_ms: before && before.earlier_wall_ms != null ? before.earlier_wall_ms : 0,
+      retries: this.auths.filter(a => a.trial === p.trial_id).map(a => a.id),
       usage: { calls: 0, tokens_known: 0, tokens_unknown_calls: 0, usd_known: 0, usd_unknown_calls: 0, agent_ms: 0, models: {} }, final: null, package: null };
     this.R.trials[p.trial_id] = T; this.save();
     try {
@@ -860,6 +899,224 @@ class Study {
 }
 const anonymiseNot = t => t; // the solo agent's own notes are shown as written
 
+// ---- Logs that are only ever appended to ----
+// Each line carries the hash of the line before it ("prev"), so a changed or removed line shows.
+// Lines written before this existed have no "prev"; they are accepted only at the start of a file.
+
+function readLog(file) {
+  if (!fs.existsSync(file)) return [];
+  return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l));
+}
+// The hash of the file's last line is read every time, so a file changed by anything else
+// is never chained from a stale value.
+function appendChained(file, rec) {
+  const lines = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean) : [];
+  const line = JSON.stringify({ ...rec, prev: lines.length ? sha256(lines[lines.length - 1]) : null });
+  fs.appendFileSync(file, line + '\n', { mode: 0o600 });
+}
+function checkChain(file) {
+  const errors = [];
+  if (!fs.existsSync(file)) return { lines: 0, unchained: 0, errors };
+  const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
+  let prev = null, chained = false, unchained = 0;
+  lines.forEach((l, k) => {
+    let r; try { r = JSON.parse(l); } catch { errors.push(`${path.basename(file)} line ${k + 1}: not JSON`); return; }
+    if (!('prev' in r)) { if (chained) errors.push(`${path.basename(file)} line ${k + 1}: unchained line after chained ones`); unchained++; }
+    else { if (r.prev !== prev) errors.push(`${path.basename(file)} line ${k + 1}: does not follow the line before (a line was changed, removed or inserted)`); chained = true; }
+    prev = sha256(l);
+  });
+  return { lines: lines.length, unchained, errors };
+}
+
+// The audit: manifest, both logs, and every prompt and reply file against its recorded hash.
+function audit(dir) {
+  const errors = [], notes = [];
+  try { loadStudy(dir); } catch (e) { errors.push(e.message); }
+  for (const f of ['calls.jsonl', 'retries.jsonl', 'trial-history.jsonl']) {
+    const c = checkChain(path.join(dir, f));
+    errors.push(...c.errors);
+    if (c.unchained) notes.push(`${f}: the first ${c.unchained} line(s) were written before lines were chained; they are not checked against each other`);
+  }
+  for (const r of readLog(path.join(dir, 'calls.jsonl'))) {
+    if (!(r.type === 'end' || r.type === 'attempt-end') || !r.reply_file) continue;
+    const p = path.join(dir, r.prompt_file), o = path.join(dir, r.reply_file);
+    if (!fs.existsSync(p) || sha256(fs.readFileSync(p)) !== r.prompt_sha256) errors.push(`${r.id} attempt ${r.attempt}: prompt file missing or changed`);
+    if (!fs.existsSync(o) || sha256(fs.readFileSync(o)) !== r.output_sha256) errors.push(`${r.id} attempt ${r.attempt}: reply file missing or changed`);
+  }
+  return { errors, notes };
+}
+
+// ---- Retrying a failed call, by a person's explicit decision ----
+
+// Every call a trial makes when it runs to the end, step by step, from the manifest.
+function expectedCalls(M, condition) {
+  const out = [];
+  const add = (phase, ids) => out.push({ phase, ids });
+  if (condition === 'solo_simple') { if (M.params.solo_simple.lookup) add('lookup', ['lookup']); add('make', ['make']); return out; }
+  if (condition === 'solo_process') {
+    const P = M.params.solo_process, n = k => Array.from({ length: k }, (_, i) => i + 1);
+    if (P.research_sessions) add('research', n(P.research_sessions).map(k => `research/${k}`));
+    add('ideas', n(P.idea_sessions).map(k => `ideas/${k}`)); add('vote', ['vote']);
+    add('build', n(P.builds).map(k => `build/${k}`));
+    if (P.refine) { add('review', n(P.builds).flatMap(k => n(P.reviews_per_build).map(v => `review/${k}-${v}`))); add('refine', n(P.builds).map(k => `refine/${k}`)); }
+    if (P.builds > 1) add('final', ['final']);
+    return out;
+  }
+  const G = M.params.group, ids = M.roles.group;
+  for (const ph of ['research', 'ideas', 'vote', 'build', 'review', 'refine', 'final']) {
+    if (ph === 'research' && !G.research) continue;
+    if ((ph === 'review' || ph === 'refine') && !G.refine) continue;
+    add(ph, ids.map(id => `${ph}/${id}`));
+  }
+  return out;
+}
+
+const FAILED = ['failed', 'timed_out', 'truncated', 'empty', 'stopped', 'interrupted'];
+const CODE = /^[A-Za-z0-9_-]{1,32}$/;
+
+// What a retry would do, with no call made: the plan of the trial, the checks, the limits.
+function retryPlan(dir, callId, { restore = false } = {}) {
+  const st = new Study(dir);
+  const M = st.M, errors = [], warnings = [];
+  const rec = st.ends.get(callId);
+  const trialId = String(callId).split('/')[0];
+  const p = M.plan.find(x => x.trial_id === trialId);
+  if (!p) return { ok: false, errors: [`no trial "${trialId}" in this study`] };
+  if (!rec) errors.push(`no finished call "${callId}" in the log`);
+  else if (rec.status === 'ok') errors.push(`${callId} succeeded (attempt ${rec.attempt}); a call that returned is never made again`);
+  else if (rec.status === 'not_started') errors.push(`${callId} was never started (${rec.why}); the frozen limits would stop it again`);
+  else if (!FAILED.includes(rec.status)) errors.push(`${callId} has status ${rec.status}, which cannot be retried`);
+  const s = st.starts.get(callId);
+  if (rec && s && s.attempt > rec.attempt) errors.push(`attempt ${s.attempt} of ${callId} was started and never finished; run the study once so it is recorded as interrupted, then retry that`);
+  if (rec && st.pendingRetry(callId, rec.attempt)) errors.push(`a retry of attempt ${rec.attempt} is already authorised and not used yet: run the study`);
+  const T = st.R.trials[trialId];
+  if (T && T.status === 'complete') errors.push(`trial ${trialId} is complete`);
+  if (T && T.status === 'running') warnings.push(`trial ${trialId} is marked running: an earlier run stopped part way`);
+  // Every call the trial needs: done (reused), the retry, or still to make.
+  const steps = expectedCalls(M, p.condition).map(({ phase, ids }) => ({ phase, calls: ids.map(id => {
+    const full = `${trialId}/${id}`, e = st.ends.get(full);
+    const state = full === callId ? 'retry' : !e ? 'to run' : e.status === 'ok' ? 'reuse' : `failed (${e.status}), no retry authorised: the trial will stop here`;
+    return { id: full, state, attempt: e ? e.attempt : null };
+  }) }));
+  // Reused calls must still have their reply and, for builds, their version.
+  for (const step of steps) for (const c of step.calls) {
+    if (c.state !== 'reuse') continue;
+    const e = st.ends.get(c.id);
+    const reply = path.join(dir, e.reply_file || '');
+    if (!e.reply_file || !fs.existsSync(reply) || sha256(fs.readFileSync(reply)) !== e.output_sha256) errors.push(`${c.id}: its saved reply is missing or changed, so it cannot be reused`);
+    if (e.artifact) {
+      const folder = path.join(dir, e.cwd);
+      let ok = false; try { git(folder, 'cat-file', '-e', `${e.artifact.after_commit}^{commit}`); ok = true; } catch {}
+      if (!ok) errors.push(`${c.id}: the version it recorded (${e.artifact.after_commit}) is not in ${e.cwd}`);
+    }
+  }
+  // The folder of a failed build or refinement: what the failed attempt left, and whether anything else changed it.
+  /** @type {any} */
+  let folder = null;
+  if (rec && rec.artifact) {
+    const f = path.join(dir, rec.cwd);
+    let head = null, dirty = '';
+    try { head = git(f, 'rev-parse', 'HEAD'); dirty = git(f, 'status', '--porcelain'); } catch { errors.push(`${rec.cwd}: not a git folder any more`); }
+    folder = { path: rec.cwd, head, before: rec.artifact.before_commit, after: rec.artifact.after_commit, failed_attempt_changed_files: rec.artifact.changed };
+    if (dirty) errors.push(`${rec.cwd} holds changes no call recorded:\n${dirty.split('\n').slice(0, 10).join('\n')}`);
+    else if (head && head !== rec.artifact.after_commit) errors.push(`${rec.cwd} is at ${head}, not where the failed attempt left it (${rec.artifact.after_commit}): something else changed it`);
+    else if (rec.artifact.changed && !restore) errors.push(`the failed attempt changed files in ${rec.cwd} (commit ${rec.artifact.after_commit}). A retry would start from that partial work. To start from the version before it, add --restore: the partial work is kept on a branch, nothing is deleted`);
+    if (rec.artifact.changed && restore) folder.restore = { keep_on_branch: `study-failed/${rec.attempt}-${safeRef(callId)}`, back_to: rec.artifact.before_commit };
+  }
+  // Limits, counting every attempt so far.
+  const L = M.limits;
+  const remaining = steps.reduce((n, s2) => n + s2.calls.filter(c => c.state !== 'reuse').length, 0);
+  const trialMade = readLog(st.callsFile).filter(r => (r.type === 'end' || r.type === 'attempt-end') && r.made && String(r.id).startsWith(trialId + '/')).length;
+  const budget = { calls_made_in_study: st.launched, max_calls: L.max_calls, calls_made_in_trial: trialMade, max_calls_per_trial: L.max_calls_per_trial, calls_left_to_make_at_least: remaining,
+    usd_known: Math.round(st.spent.usd_known * 1e6) / 1e6, calls_with_unknown_cost: st.spent.usd_unknown_calls, max_usd: L.max_usd, unknown_cost: L.unknown_cost,
+    earlier_trial_minutes: T ? Math.round(((T.earlier_wall_ms || 0) + (T.wall_ms || 0)) / 600) / 100 : 0, max_trial_minutes: L.max_trial_minutes };
+  if (st.launched >= L.max_calls) errors.push(`the study has made ${st.launched} calls, its max_calls is ${L.max_calls}`);
+  if (trialMade >= L.max_calls_per_trial) errors.push(`the trial has made ${trialMade} calls, its max_calls_per_trial is ${L.max_calls_per_trial}`);
+  else if (trialMade + remaining > L.max_calls_per_trial) warnings.push(`${trialMade} calls made + at least ${remaining} to go > max_calls_per_trial ${L.max_calls_per_trial}: the trial will stop at the limit, incomplete`);
+  if (st.launched + remaining > L.max_calls) warnings.push(`the study would pass max_calls (${L.max_calls}) before this trial ends`);
+  if (L.max_usd != null && st.spent.usd_unknown_calls && L.unknown_cost === 'stop') errors.push(`${st.spent.usd_unknown_calls} call(s) have an unknown cost, and the frozen rule with max_usd is to stop: no new call may start`);
+  else if (L.max_usd != null && st.spent.usd_known >= L.max_usd) errors.push(`known spending ${budget.usd_known} has reached max_usd ${L.max_usd}`);
+  if (st.spent.usd_unknown_calls && !(L.max_usd != null && L.unknown_cost === 'stop')) warnings.push(`${st.spent.usd_unknown_calls} call(s) so far have an unknown cost; they are not counted as zero, and ${L.max_usd == null ? 'there is no money cap' : 'the rule "continue" lets calls go on'}`);
+  if (L.max_trial_minutes && budget.earlier_trial_minutes >= L.max_trial_minutes) errors.push(`the trial has used ${budget.earlier_trial_minutes} of its ${L.max_trial_minutes} minutes`);
+  const agent = rec && M.agents[rec.agent];
+  if (agent && !agent.model_requested) warnings.push(`${agent.id} has no pinned model: the retry may be served by another version than the failed attempt, and it cannot be checked`);
+  if (rec && rec.model_reported === 'unverifiable') warnings.push('the model served to the failed attempt is unverifiable');
+  return { ok: !errors.length, errors, warnings, call: rec ? { id: rec.id, attempt: rec.attempt, status: rec.status, why: rec.why, agent: rec.agent, model_requested: rec.model_requested, model_reported: rec.model_reported, stderr_tail: tailOf(dir, rec) } : null,
+    trial: { id: trialId, condition: p.condition, status: T ? T.status : 'not run', reasons: T ? T.reasons : [] }, steps, folder, budget,
+    same_study: 'The retry uses the frozen manifest: same agent, model setting, commands, prompts and limits. To change any of them, make a derived study (derive).' };
+}
+const safeRef = s => String(s).replace(/[^\w.-]+/g, '_').slice(0, 120);
+function tailOf(dir, rec) { try { return rec.stderr_file ? fs.readFileSync(path.join(dir, rec.stderr_file), 'utf8').trim().split('\n').slice(-3).join('\n') : null; } catch { return null; } }
+
+// Records the authorisation (who, why, which attempt), keeps the trial's earlier result, and
+// sets the trial to run again. Makes no call: `run` does that, reusing everything that returned.
+function applyRetry(dir, callId, { reason, by, restore = false }) {
+  if (!CODE.test(String(by || ''))) throw new StudyError('--by: a short code for the person who decides (letters, digits, - or _), never a name');
+  if (!String(reason || '').trim()) throw new StudyError('--reason: say why the call is retried (for example the provider\'s quota error)');
+  const plan = retryPlan(dir, callId, { restore });
+  if (!plan.ok) throw new StudyError(`retry refused:\n- ${plan.errors.join('\n- ')}`);
+  const st = new Study(dir);
+  const rec = st.ends.get(callId);
+  let restored = null;
+  if (plan.folder && plan.folder.restore) {
+    const f = path.join(dir, rec.cwd);
+    git(f, 'branch', plan.folder.restore.keep_on_branch, rec.artifact.after_commit);
+    git(f, 'reset', '-q', '--hard', rec.artifact.before_commit);
+    restored = { kept_on_branch: plan.folder.restore.keep_on_branch, partial_commit: rec.artifact.after_commit, back_to: rec.artifact.before_commit };
+  }
+  const T = st.R.trials[plan.trial.id];
+  const id = `retry-${crypto.randomBytes(4).toString('hex')}`;
+  const auth = { type: 'retry-authorised', id, t: now(), call: callId, trial: plan.trial.id, for_attempt: rec.attempt, failed_status: rec.status, failed_why: rec.why,
+    by, reason: String(reason).slice(0, 2000), manifest_sha256: st.digest, restored, restored_to: restored ? restored.back_to : null,
+    plan_sha256: sha256(JSON.stringify(plan.steps)), budget_at_authorisation: plan.budget, warnings: plan.warnings };
+  if (T) appendChained(path.join(dir, 'trial-history.jsonl'), { type: 'trial-before-retry', t: now(), retry: id, trial: T });
+  appendChained(path.join(dir, 'retries.jsonl'), auth);
+  if (T) {
+    st.R.trials[plan.trial.id] = { ...T, status: 'running', resumed_by: id, earlier_wall_ms: (T.earlier_wall_ms || 0) + (T.wall_ms || 0) };
+    st.save();
+  }
+  return { authorised: auth, plan };
+}
+
+// A new study made from another, when something substantial changes (model, agent, prompt, limits...).
+// It is frozen like any study, says where it comes from and what differs, and starts from nothing.
+function deriveStudy(parentDir, spec, { catalogue, out }) {
+  const { manifest: parent, digest } = loadStudy(parentDir);
+  if (!spec.study_id || spec.study_id === parent.study_id) throw new StudyError('a derived study needs its own study_id');
+  const probe = freezeSpec({ ...spec, study_id: spec.study_id }, { catalogue, out: fs.mkdtempSync(path.join(os.tmpdir(), 'study-derive-')) }).manifest;
+  const keys = ['cases', 'repetitions', 'conditions', 'compare', 'roles', 'agents', 'params', 'minutes', 'limits', 'package', 'prompts', 'access', 'code'];
+  const changed = keys.filter(k => JSON.stringify(probe[k]) !== JSON.stringify(parent[k]));
+  const derived = { study_id: parent.study_id, manifest_sha256: digest, changed,
+    note: 'A new study, not a replica of the parent: no call or result is carried over, and nothing here is comparable to the parent until checked.' };
+  return freezeSpec(spec, { catalogue, out, derivedFrom: derived });
+}
+
+// The versions behind a trial's package: every call it needed accepted, failed attempts kept apart,
+// and the final folder at the commit its last accepted build or refinement left.
+function trialChain(dir, T, M, all) {
+  const errors = [], accepted = [];
+  const ends = new Map();
+  for (const r of all) if (r.type === 'end') ends.set(r.id, r);
+  for (const { ids } of expectedCalls(M, T.condition)) for (const id of ids) {
+    const full = `${T.trial_id}/${id}`, e = ends.get(full);
+    if (!e || e.status !== 'ok') { errors.push(`${full}: ${e ? e.status : 'never run'}`); continue; }
+    accepted.push({ id: full, attempt: e.attempt, commit: e.artifact ? e.artifact.after_commit : null, output_sha256: e.output_sha256, retry_of: e.retry_of || null });
+  }
+  // Every earlier attempt that failed, kept apart from the accepted ones.
+  const failed = all.filter(r => (r.type === 'end' || r.type === 'attempt-end') && String(r.id).startsWith(T.trial_id + '/') && r.status !== 'ok' && ends.get(r.id) !== r)
+    .map(r => ({ id: r.id, attempt: r.attempt, status: r.status, why: r.why }));
+  if (T.final) {
+    const folder = path.join(dir, T.final.folder);
+    const last = [...accepted].reverse().find(a => a.commit && ends.get(a.id).cwd === T.final.folder);
+    if (!last || last.commit !== T.final.commit) errors.push(`the final folder's commit ${T.final.commit} is not the one its last accepted call left (${last ? last.commit : 'none'})`);
+    for (const f of (T.package && T.package.files) || []) {
+      let h = null; try { h = sha256(execFileSync('git', ['show', `${T.final.commit}:${f.path}`], { cwd: folder, maxBuffer: 512 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })); } catch {}
+      if (h !== f.sha256) errors.push(`${f.path} in the package is not the file of commit ${T.final.commit}`);
+    }
+  } else errors.push('no final folder');
+  return { accepted, failed, errors };
+}
+
 // ---- The package ----
 
 const SAFE_NAME = /^[\w][\w .()+,@=-]{0,120}$/;
@@ -1002,7 +1259,7 @@ const HOME_PATH = /(?:\/Users\/[^/\s"'<>]+|\/home\/[^/\s"'<>]+|[A-Z]:\\Users\\[^
 const wordRe = s => new RegExp(`(?<![A-Za-z0-9])${s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9])`, 'gi');
 const isText = b => !b.includes(0);
 
-function exportStudy(dir, { forms = 2, seed = null, redact = false } = {}) {
+function exportStudy(dir, { forms = 2, seed = null, redact = false, partial = false } = {}) {
   const { manifest: M, digest } = loadStudy(dir);
   const R = readJson(path.join(dir, 'results.json'));
   if (R.manifest_sha256 !== digest) throw new StudyError('results.json belongs to another manifest');
@@ -1011,7 +1268,17 @@ function exportStudy(dir, { forms = 2, seed = null, redact = false } = {}) {
   const rng = rngOf(`${sd}:export`);
   const { hard, soft } = forbidden(M, R);
   const excluded = [], items = [];
-  // Integrity first: every package file must still match the hash recorded when it was made.
+  // Integrity first: the logs, then every package file against the hash recorded when it was made,
+  // and the chain of versions behind it.
+  const au = audit(dir);
+  if (au.errors.length) throw new StudyError(`integrity: the study's records do not check out:\n- ${au.errors.join('\n- ')}`);
+  const all = readLog(path.join(dir, 'calls.jsonl'));
+  const chains = {};
+  for (const T of Object.values(R.trials)) if (T.status === 'complete') {
+    const c = trialChain(dir, T, M, all);
+    if (c.errors.length) throw new StudyError(`integrity: ${T.trial_id}:\n- ${c.errors.join('\n- ')}`);
+    chains[T.trial_id] = { accepted: c.accepted, failed_attempts: c.failed };
+  }
   const pkgDir = T => path.join(dir, 'trials', T.trial_id, 'package');
   for (const T of Object.values(R.trials)) if (T.status === 'complete') for (const f of T.package.files) {
     const p = path.join(pkgDir(T), f.path);
@@ -1026,6 +1293,7 @@ function exportStudy(dir, { forms = 2, seed = null, redact = false } = {}) {
     items.push({ case: c, rep, pair: [first, second], trials: [a, b], item: opaque('i') });
   }
   if (!items.length) throw new StudyError('nothing to export: no case has both conditions of a pair complete');
+  if (excluded.length && !partial) throw new StudyError(`the study is not complete, so nothing is exported:\n- ${excluded.map(e => `${e.case} r${e.rep} ${e.compare.join(' vs ')}: ${e.why.join(', ')}`).join('\n- ')}\nWith --partial, only the complete pairs are exported and the rest are listed in the key.`);
   const exportId = `${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}-${crypto.randomBytes(3).toString('hex')}`;
   const base = privDir(path.join(privDir(path.join(dir, 'exports')), exportId));
   const pub = path.join(base, 'public'); fs.mkdirSync(pub, { recursive: true });
@@ -1034,7 +1302,7 @@ function exportStudy(dir, { forms = 2, seed = null, redact = false } = {}) {
   const half = items.map((_, k) => k < Math.floor(items.length / 2) + (items.length % 2 ? Math.floor(rng() * 2) : 0));
   const flips = shuffledWith(half, rng);
   const seen = new Map(); // a package can appear in several items (the group's, in both comparisons)
-  const key = { export_id: exportId, created: now(), study_id: M.study_id, manifest_sha256: digest, seed: sd, forms: {}, excluded, redactions: [], repeated_packages: [], public_files: {},
+  const key = { export_id: exportId, created: now(), study_id: M.study_id, manifest_sha256: digest, seed: sd, forms: {}, excluded, partial: excluded.length > 0, chains, redactions: [], repeated_packages: [], public_files: {},
     counterbalancing: 'In the first form a random half of the items show the first condition of their pair as A; every next form flips all positions. Item order is shuffled in each form.',
     leaks: { errors: [], warnings: [] } };
   for (let f = 0; f < forms; f++) {
@@ -1105,6 +1373,18 @@ function verifyExport(base, ctx = {}) {
   const R = ctx.R || readJson(path.join(studyDir, 'results.json'));
   const { hard, soft } = ctx.hard ? ctx : forbidden(M, R);
   const errors = [], warnings = [];
+  // The chain of versions: the study's records must still give the accepted attempts the key lists.
+  const au = audit(studyDir);
+  errors.push(...au.errors.map(e => `records: ${e}`));
+  const all = readLog(path.join(studyDir, 'calls.jsonl'));
+  for (const [tid, ch] of Object.entries(key.chains || {})) {
+    const T = R.trials[tid];
+    if (!T) { errors.push(`${tid}: in the key, not in the results`); continue; }
+    const now2 = trialChain(studyDir, T, M, all);
+    errors.push(...now2.errors.map(e => `${tid}: ${e}`));
+    if (JSON.stringify(now2.accepted) !== JSON.stringify(ch.accepted)) errors.push(`${tid}: the accepted attempts are not the ones recorded at export`);
+  }
+  for (const form of Object.values(key.forms)) for (const it of form.items) for (const side of ['A', 'B']) if (!(key.chains || {})[it[side].trial_id]) errors.push(`${it.item} ${side}: no chain of versions in the key`);
   const files = listFiles(pub);
   const want = new Set(Object.keys(key.public_files));
   for (const f of files) {
@@ -1235,8 +1515,8 @@ function example(out) {
 
 // ---- Command line ----
 
-const HELP = `node app/study.js freeze <spec.json> [--out dir] | run <study-dir> [--real] | export <study-dir> [--forms 2] [--seed n] [--redact] | verify <export-dir> | vote <export-dir> --rater r --form f --item i --choice A|B|indifferent [--comment text] | votes <export-dir> <file.csv> | results <export-dir> | example [--out dir]`;
-function flags(argv) { const o = { _: [] }; for (let i = 0; i < argv.length; i++) { const a = argv[i]; if (a.startsWith('--')) { const k = a.slice(2); if (['real', 'redact'].includes(k)) o[k] = true; else o[k] = argv[++i]; } else o._.push(a); } return o; }
+const HELP = `node app/study.js freeze <spec.json> [--out dir] | run <study-dir> [--real] | retry <study-dir> --call <id> [--restore] [--apply --by code --reason text] | audit <study-dir> | derive <study-dir> <spec.json> [--out dir] | export <study-dir> [--forms 2] [--seed n] [--redact] [--partial] | verify <export-dir> | vote <export-dir> --rater r --form f --item i --choice A|B|indifferent [--comment text] | votes <export-dir> <file.csv> | results <export-dir> | example [--out dir]`;
+function flags(argv) { const o = { _: [] }; for (let i = 0; i < argv.length; i++) { const a = argv[i]; if (a.startsWith('--')) { const k = a.slice(2); if (['real', 'redact', 'apply', 'restore', 'partial'].includes(k)) o[k] = true; else o[k] = argv[++i]; } else o._.push(a); } return o; }
 const OUT = () => process.env.BRAINSTORM_STUDIES || path.join(E.HOME(), 'studies');
 
 async function main(argv) {
@@ -1255,10 +1535,22 @@ async function main(argv) {
     return print({ trials: Object.fromEntries(Object.values(R.trials).map(T => [T.trial_id, T.status === 'complete' ? 'complete' : `incomplete: ${T.reasons.join('; ')}`])), summary: R.summary.by_condition });
   }
   if (cmd === 'export') {
-    const r = exportStudy(path.resolve(o._[0]), { forms: o.forms ? Number(o.forms) : 2, seed: o.seed, redact: !!o.redact });
+    const r = exportStudy(path.resolve(o._[0]), { forms: o.forms ? Number(o.forms) : 2, seed: o.seed, redact: !!o.redact, partial: !!o.partial });
     return print({ export: r.dir, public: path.join(r.dir, 'public'), private: path.join(r.dir, 'private'), excluded: r.key.excluded, warnings: r.report.warnings });
   }
   if (cmd === 'verify') return print(verifyExport(path.resolve(o._[0])));
+  if (cmd === 'retry') {
+    const dir = path.resolve(o._[0]);
+    if (!o.call) throw new StudyError('--call <id>: the failed call, as in calls.jsonl (for example case-1-r1-group/refine/gemini)');
+    if (!o.apply) { const plan = retryPlan(dir, o.call, { restore: !!o.restore }); print({ preview: 'no call was made and nothing was changed', ...plan, next: plan.ok ? `node app/study.js retry ${o._[0]} --call ${o.call}${o.restore ? ' --restore' : ''} --apply --by <your code> --reason "<why>"` : 'fix the errors above first' }); return plan; }
+    const r = applyRetry(dir, o.call, { reason: o.reason, by: o.by, restore: !!o.restore });
+    return print({ authorised: r.authorised.id, call: o.call, attempt: r.authorised.for_attempt + 1, restored: r.authorised.restored, warnings: r.plan.warnings, next: `node app/study.js run ${o._[0]}${r.plan.call && Object.values(new Study(dir).M.agents).some(a => !a.fake) ? ' --real' : ''}` });
+  }
+  if (cmd === 'audit') return print(audit(path.resolve(o._[0])));
+  if (cmd === 'derive') {
+    const f = deriveStudy(path.resolve(o._[0]), readJson(o._[1]), { catalogue: E.loadAgents(), out: o.out || OUT() });
+    return print({ study: f.dir, manifest_sha256: f.digest, derived_from: f.manifest.derived_from });
+  }
   if (cmd === 'vote') return print(recordVote(path.resolve(o._[0]), { rater: o.rater, form: o.form, item: o.item, choice: o.choice, comment: o.comment }));
   if (cmd === 'votes') return print(recordVotesCsv(path.resolve(o._[0]), o._[1]));
   if (cmd === 'results') return print(humanResults(path.resolve(o._[0])));
@@ -1274,4 +1566,4 @@ async function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2)).catch(e => { console.error(e instanceof StudyError ? e.message : (e && e.stack) || e); process.exit(1); });
 
-module.exports = { SCHEMA, KINDS, PHASES, RULES, StudyError, freezeSpec, loadStudy, Study, makePackage, renderPackage, mdToHtml, exportStudy, verifyExport, recordVote, recordVotesCsv, humanResults, parseCsv, listFiles, promptSamples, lookupPrompt, makePrompt, soloResearchPrompt, soloIdeasPrompt, soloVotePrompt, soloBuildPrompt, soloReviewPrompt, soloRefinePrompt, soloFinalPrompt, example, main, sha256 };
+module.exports = { appendChained, retryPlan, applyRetry, deriveStudy, audit, checkChain, trialChain, expectedCalls, readLog, SCHEMA, KINDS, PHASES, RULES, StudyError, freezeSpec, loadStudy, Study, makePackage, renderPackage, mdToHtml, exportStudy, verifyExport, recordVote, recordVotesCsv, humanResults, parseCsv, listFiles, promptSamples, lookupPrompt, makePrompt, soloResearchPrompt, soloIdeasPrompt, soloVotePrompt, soloBuildPrompt, soloReviewPrompt, soloRefinePrompt, soloFinalPrompt, example, main, sha256 };

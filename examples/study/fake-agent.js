@@ -2,7 +2,9 @@
 // answers by its shape, like the real CLIs would, but never calls a model.
 // argv: <read|research|build> <name> [behaviours, comma-separated]
 // Behaviours, each "what" or "what:phase": fail, empty, slow, huge, garbled,
-// noreadme, html, symlink, leak, tie, oddname. Phases: lookup, make, research,
+// noreadme, html, symlink, leak, tie, oddname, notokens, once429 (fails the first
+// time in a folder, like a provider's quota error, then works), partial429 (writes a
+// file, then fails the first time). Phases: lookup, make, research,
 // ideas, vote, build, review, refine, final.
 // It prints "model: fake-<name>-1" and "tokens used: 1,234" on stderr, as a CLI might.
 const fs = require('fs');
@@ -24,7 +26,17 @@ process.stdin.on('end', () => {
     : mode === 'build' ? 'build' : 'other';
   const has = w => want.has(w) || want.has(`${w}:${phase}`);
   console.error(`model: fake-${name}-1`);
-  console.error(`tokens used: 1,${String(100 + p.length % 900)}`);
+  if (!has('notokens')) console.error(`tokens used: 1,${String(100 + p.length % 900)}`);
+  const once = () => {
+    const mark = path.join(require('os').tmpdir(), `study-fake-${require('crypto').createHash('md5').update(`${process.cwd()}|${name}|${phase}`).digest('hex')}`);
+    if (fs.existsSync(mark)) return false;
+    fs.writeFileSync(mark, 'x'); return true;
+  };
+  if ((has('once429') || has('partial429')) && once()) {
+    if (has('partial429')) fs.writeFileSync('partial.md', 'half done\n');
+    console.error('Error: RESOURCE_EXHAUSTED (429): quota exceeded for this user');
+    process.exit(1);
+  }
   if (has('fail')) { console.error('provider error'); process.exit(2); }
   if (has('slow')) { setTimeout(() => console.log('late'), 60000); return; }
   if (has('empty')) return;
