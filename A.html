@@ -1,0 +1,784 @@
+<!doctype html>
+<html lang="en">
+<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'"><script>const sessionScores={getItem(k){return this[k]??null},setItem(k,v){this[k]=String(v)}}</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Pocket Tide</title>
+<style>
+  :root { color-scheme: dark; }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { width:100%; height:100%; overflow:hidden; touch-action:none; }
+  body {
+    background:#08242f;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-user-select:none; user-select:none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #c { display:block; width:100%; height:100%; touch-action:none; }
+
+  #hud {
+    position:fixed; left:0; top:0; right:0; padding:14px 18px;
+    display:flex; align-items:center; justify-content:space-between;
+    pointer-events:none; color:#eaf6ff;
+    text-shadow:0 1px 3px rgba(0,0,0,.45);
+  }
+  #pads { display:flex; gap:9px; align-items:center; font-weight:700; letter-spacing:.5px; }
+  #pads .dot {
+    width:17px; height:17px; border-radius:50%;
+    border:2px solid rgba(255,255,255,.8);
+    background:rgba(255,255,255,.14);
+    transition:background .2s ease, box-shadow .2s ease, border-color .2s ease;
+  }
+  #pads .dot.done { background:#8fe3c0; border-color:#8fe3c0; box-shadow:0 0 10px rgba(143,227,192,.9); }
+  #timer { font-variant-numeric: tabular-nums; font-weight:800; font-size:22px; }
+
+  #overlay {
+    position:fixed; top:0; left:0; right:0; bottom:0;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    text-align:center; color:#eaf6ff; padding:26px;
+    background:radial-gradient(ellipse at center, rgba(12,52,70,.18), rgba(4,18,28,.74));
+    transition:opacity .25s ease;
+  }
+  #overlay.hidden { opacity:0; pointer-events:none; }
+  #overlay h1 { font-size: clamp(32px, 7vw, 60px); letter-spacing:.5px; }
+  #overlay p { max-width: 430px; margin-top:16px; font-size:16px; line-height:1.5; opacity:.92; }
+  #overlay #hint { margin-top:10px; font-size:13px; opacity:.72; }
+  #overlay #best { margin-top:8px; font-size:13px; font-weight:700; opacity:.9; color:#bfe9ff; }
+  #overlay button {
+    margin-top:28px; padding:13px 32px; font-size:17px; font-weight:800;
+    color:#07303f; background:#bfe9ff; border:none; border-radius:999px; cursor:pointer;
+    box-shadow:0 5px 20px rgba(0,0,0,.35);
+  }
+  #overlay button:active { transform:translateY(1px); }
+
+  #cue {
+    position:fixed; left:50%; bottom:84px; transform:translateX(-50%);
+    padding:9px 16px; font-size:14px; font-weight:700; color:#07303f;
+    background:rgba(191,233,255,.92); border-radius:999px; white-space:nowrap;
+    box-shadow:0 4px 14px rgba(0,0,0,.3);
+    pointer-events:none; opacity:0; transition:opacity .6s ease;
+  }
+  #cue.on { opacity:1; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">
+  <div id="pads"></div>
+  <div id="timer">0.0s</div>
+</div>
+<div id="overlay">
+  <h1>Pocket Tide</h1>
+  <p>Tap, hold or drag to pull the tide toward your finger. Steer the paper boat onto all three sleeping lily pads before the waterfall swallows it.</p>
+  <p id="hint">The pond has a current of its own &mdash; and the pads are shy.</p>
+  <p id="best"></p>
+  <button id="start">Set sail</button>
+</div>
+<div id="cue">Hold near a pad &mdash; the tide pulls the boat toward your finger.</div>
+
+<script>
+'use strict';
+
+var c = document.getElementById('c');
+var ctx = c.getContext('2d');
+var overlay = document.getElementById('overlay');
+var startBtn = document.getElementById('start');
+var padsEl = document.getElementById('pads');
+var timerEl = document.getElementById('timer');
+var bestEl = document.getElementById('best');
+var cueEl = document.getElementById('cue');
+var h1 = overlay.querySelector('h1');
+var p1 = overlay.querySelector('p');
+var hint = overlay.querySelector('#hint');
+
+var W = 0, H = 0, DPR = 1, s = 1;
+var TARGET = 3;
+
+// ---- tunables (CSS px; scaled() applied where used) ----
+var PULL_MAX = 180;          // tide pull cap, px/s^2 (halved from 360)
+var PULL_GRAD = 0.85;        // pull strength per px of distance
+var CURRENT_BASE = 40;       // downstream current, px/s^2
+var CURRENT_PER_PAD = 18;     // extra current per woken pad
+var DART_SPEED = 150;        // shy pad burst, px/s
+var DART_RANGE = 130;        // reach that triggers a dart, px
+var DART_COOLDOWN = 0.9;     // seconds between darts
+var TAP_IMPULSE = 95;        // velocity kick from a quick tap, px/s
+var TAP_TIME = 0.26;         // max seconds held for a "tap"
+var TAP_MOVE = 14;           // max px of drift for a "tap"
+
+var BEST_KEY = 'pocket-tide-best';
+var CUE_KEY = 'pocket-tide-cued';
+
+function storeGet(k) { try { return sessionScores.getItem(k); } catch (e) { return null; } }
+function storeSet(k, v) { try { sessionScores.setItem(k, v); } catch (e) {} }
+
+var bestTime = null;
+(function () {
+  var v = storeGet(BEST_KEY);
+  var n = (v === null || v === '') ? NaN : parseFloat(v);
+  if (!isNaN(n)) bestTime = n;
+})();
+
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  c.width = Math.floor(W * DPR); c.height = Math.floor(H * DPR);
+  c.style.width = W + 'px'; c.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  s = Math.max(0.7, Math.min(W, H) / 640);
+  // keep the boat in bounds if the window changes while playing
+  if (boat) clampBoatToPond();
+  reflowPads();
+}
+window.addEventListener('resize', resize);
+
+function scaled(n) { return n * s; }
+function rand(a, b) { return a + Math.random() * (b - a); }
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+function dist(ax, ay, bx, by) { return Math.hypot(bx - ax, by - ay); }
+
+// ---- layout in CSS pixels, scaled to the viewport ----
+var marginTop = function () { return scaled(64); };
+var marginBottom = function () { return scaled(44); };
+var marginLeft = function () { return scaled(26); };
+var waterfallW = function () { return scaled(48); };
+var ledgeX = function () { return W - waterfallW(); };
+var boatR = function () { return scaled(14); };
+var padR = function () { return scaled(21); };
+
+// ---- game state ----
+var phase = 'intro'; // intro | playing | won | lost
+var score = 0;
+var elapsed = 0;
+var boat = { x: 0, y: 0, vx: 0, vy: 0, angle: 0, falling: false, fallT: 0 };
+var pads = [];
+var particles = [];
+var pointerDown = false, hasPointer = false, px = 0, py = 0;
+var downTime = 0, downX = 0, downY = 0;
+var wakeAcc = 0;
+var cueOn = false, cueT = 0, cueSeen = storeGet(CUE_KEY) === '1';
+
+function spawnBoat() {
+  boat.x = marginLeft() + scaled(88);
+  boat.y = H / 2;
+  boat.vx = 0; boat.vy = 0; boat.angle = 0;
+  boat.falling = false; boat.fallT = 0;
+}
+
+function makePad() {
+  return {
+    x: 0, y: 0, phase: rand(0, Math.PI * 2), bob: rand(1.5, 3),
+    state: 'sleep', t: 0, wakeDur: 0.7,
+    dartT: 0, dvx: 0, dvy: 0, cool: rand(0, 0.4)
+  };
+}
+
+function separatePads() {
+  var minGap = padR() * 3.0;
+  var top = marginTop() + padR() * 1.6;
+  var bottom = H - marginBottom() - padR() * 1.6;
+  var left = marginLeft() + padR() * 1.6;
+  var right = ledgeX() - padR() * 1.6;
+  var bsx = marginLeft() + scaled(88), bsy = H / 2;
+  for (var i = 0; i < pads.length; i++) {
+    var tries = 0;
+    do {
+      pads[i].x = rand(left, right);
+      pads[i].y = rand(top, bottom);
+      tries++;
+    } while (tries < 50 && (
+      dist(pads[i].x, pads[i].y, bsx, bsy) < minGap * 1.2 ||
+      pads.some(function (p, j) { return j !== i && dist(p.x, p.y, pads[i].x, pads[i].y) < minGap; })
+    ));
+  }
+}
+
+function reflowPads() {
+  if (!pads || !pads.length) return;
+  var left = marginLeft() + padR() * 1.6;
+  var right = ledgeX() - padR() * 1.6;
+  var top = marginTop() + padR() * 1.6;
+  var bottom = H - marginBottom() - padR() * 1.6;
+  var i, j, pass;
+  for (i = 0; i < pads.length; i++) {
+    var p = pads[i];
+    if (p.state === 'leaving' || p.state === 'gone') continue;
+    p.x = clamp(p.x, left, right);
+    p.y = clamp(p.y, top, bottom);
+  }
+  // keep pads spread out so a rotation can't stack them under the HUD
+  var minGap = padR() * 2.4;
+  for (pass = 0; pass < 4; pass++) {
+    for (i = 0; i < pads.length; i++) {
+      var a = pads[i];
+      if (a.state === 'leaving' || a.state === 'gone') continue;
+      for (j = i + 1; j < pads.length; j++) {
+        var b = pads[j];
+        if (b.state === 'leaving' || b.state === 'gone') continue;
+        var dx = b.x - a.x, dy = b.y - a.y;
+        var d = Math.hypot(dx, dy);
+        if (d < 0.001) { dx = rand(-1, 1); dy = rand(-1, 1); d = Math.hypot(dx, dy) || 1; }
+        if (d < minGap) {
+          var push = (minGap - d) / 2;
+          a.x -= (dx / d) * push; a.y -= (dy / d) * push;
+          b.x += (dx / d) * push; b.y += (dy / d) * push;
+        }
+      }
+      a.x = clamp(a.x, left, right);
+      a.y = clamp(a.y, top, bottom);
+    }
+  }
+}
+
+function padSpawn() {
+  pads.length = 0;
+  for (var i = 0; i < TARGET; i++) pads.push(makePad());
+  separatePads();
+}
+
+function startGame() {
+  phase = 'playing';
+  score = 0; elapsed = 0;
+  spawnBoat(); padSpawn();
+  particles.length = 0;
+  pointerDown = false;
+  overlay.classList.add('hidden');
+  bestEl.textContent = '';
+  updateHud();
+  padsEl.style.visibility = 'visible';
+  timerEl.style.visibility = 'visible';
+  if (!cueSeen) {
+    cueSeen = true;
+    storeSet(CUE_KEY, '1');
+    cueOn = true; cueT = 0;
+  } else {
+    cueOn = false;
+  }
+  cueEl.classList.remove('on');
+  cueEl.classList.toggle('on', cueOn);
+}
+
+function showResult(kind) {
+  phase = kind;
+  var t = elapsed.toFixed(1);
+  if (kind === 'won') {
+    if (bestTime == null || elapsed < bestTime) {
+      bestTime = elapsed;
+      storeSet(BEST_KEY, String(elapsed));
+    }
+    h1.textContent = 'All three pads woke!';
+    p1.textContent = 'You guided the paper boat home in ' + t + 's.';
+    hint.textContent = '';
+    bestEl.textContent = 'Best: ' + bestTime.toFixed(1) + 's';
+    startBtn.textContent = 'Sail again';
+  } else {
+    h1.textContent = 'Over the falls';
+    p1.textContent = 'The waterfall swept the boat away after ' + t + 's.';
+    hint.textContent = 'Pull harder, and mind the shy pads.';
+    bestEl.textContent = bestTime == null ? '' : 'Best: ' + bestTime.toFixed(1) + 's';
+    startBtn.textContent = 'Try again';
+  }
+  cueOn = false;
+  cueEl.classList.remove('on');
+  overlay.classList.remove('hidden');
+}
+
+function updateHud() {
+  padsEl.innerHTML = '';
+  for (var i = 0; i < TARGET; i++) {
+    var d = document.createElement('span');
+    d.className = 'dot' + (i < score ? ' done' : '');
+    padsEl.appendChild(d);
+  }
+  timerEl.textContent = elapsed.toFixed(1) + 's';
+}
+
+function addParticle(p) { particles.push(p); }
+
+function ringAt(x, y, color, grow, life, r) {
+  addParticle({ kind: 'ring', x: x, y: y, vx: 0, vy: 0, life: life, max: life, r: r, grow: grow, color: color, g: 0 });
+}
+
+function wakePad(p) {
+  if (p.state !== 'sleep') return;
+  p.state = 'waking'; p.t = 0;
+  score++;
+  for (var i = 0; i < 26; i++) {
+    var a = (i / 26) * Math.PI * 2;
+    var spd = rand(40, 140) * s;
+    addParticle({
+      kind: 'dot', x: p.x, y: p.y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd - scaled(20),
+      life: rand(0.4, 0.75), max: 0.8, r: rand(1.5, 3.4) * s,
+      color: 'rgba(180,255,225,0.95)', g: -scaled(40)
+    });
+  }
+  ringAt(p.x, p.y, 'rgba(160,255,215,0.8)', scaled(30), 0.5, padR() * 0.5);
+  updateHud();
+}
+
+function clampBoatToPond() {
+  var left = marginLeft() + boatR();
+  var top = marginTop() + boatR();
+  var bottom = H - marginBottom() - boatR();
+  boat.x = clamp(boat.x, left, ledgeX() - boatR() * 0.9);
+  boat.y = clamp(boat.y, top, bottom);
+}
+
+function startFall() {
+  if (boat.falling) return;
+  boat.falling = true; boat.fallT = 0;
+  boat.vx = scaled(70); boat.vy = scaled(20);
+  for (var i = 0; i < 22; i++) {
+    addParticle({
+      kind: 'dot', x: ledgeX() - scaled(6), y: boat.y + rand(-8, 8) * s,
+      vx: rand(-20, 60) * s, vy: rand(-70, -10) * s,
+      life: rand(0.35, 0.8), max: 0.8, r: rand(2, 4) * s,
+      color: 'rgba(255,255,255,0.85)', g: scaled(320)
+    });
+  }
+}
+
+function updateFall(dt) {
+  boat.fallT += dt;
+  boat.vy += scaled(760) * dt;
+  boat.vx += scaled(50) * dt;
+  boat.x += boat.vx * dt;
+  boat.y += boat.vy * dt;
+  boat.angle += 2.6 * dt;
+  if (Math.random() < 0.6) {
+    addParticle({
+      kind: 'dot', x: boat.x + rand(-6, 6) * s, y: boat.y + rand(-4, 4) * s,
+      vx: rand(-30, 30) * s, vy: rand(-90, -30) * s,
+      life: rand(0.2, 0.5), max: 0.5, r: rand(1.5, 3) * s,
+      color: 'rgba(255,255,255,0.7)', g: scaled(300)
+    });
+  }
+  if (boat.fallT > 1.25) {
+    boat.falling = false;
+    if (phase === 'playing') { phase = 'lost'; showResult('lost'); }
+  }
+}
+
+function updatePhysics(dt) {
+  var t = elapsed;
+  var ax = 0, ay = 0;
+
+  // the pond's own downstream current grows as pads wake, plus a wandering cross-current
+  ax += scaled(CURRENT_BASE + CURRENT_PER_PAD * score + 9 * Math.sin(t * 0.4));
+  ay += scaled(Math.sin(t * 0.7) * 9 + Math.sin(t * 1.9) * 6);
+
+  // the tide: pull the boat toward wherever a finger is held
+  if (pointerDown && hasPointer) {
+    var dx = px - boat.x, dy = py - boat.y;
+    var d = dist(px, py, boat.x, boat.y);
+    if (d < 0.001) d = 0.001;
+    var pull = Math.min(scaled(PULL_MAX), d * scaled(PULL_GRAD));
+    ax += (dx / d) * pull;
+    ay += (dy / d) * pull;
+  }
+
+  // integrate with a softening drag (semi-implicit Euler)
+  var k = 1.0; // s^-1 damping -> terminal speed ~ accel
+  var damp = Math.exp(-k * dt);
+  boat.vx = (boat.vx + ax * dt) * damp;
+  boat.vy = (boat.vy + ay * dt) * damp;
+
+  var sp = Math.hypot(boat.vx, boat.vy);
+  var maxSp = scaled(340);
+  if (sp > maxSp) { boat.vx *= maxSp / sp; boat.vy *= maxSp / sp; }
+
+  boat.x += boat.vx * dt;
+  boat.y += boat.vy * dt;
+
+  // banks
+  var left = marginLeft() + boatR();
+  var top = marginTop() + boatR();
+  var bottom = H - marginBottom() - boatR();
+  if (boat.x < left) { boat.x = left; boat.vx = Math.abs(boat.vx) * 0.4; }
+  if (boat.y < top) { boat.y = top; boat.vy = Math.abs(boat.vy) * 0.4; }
+  if (boat.y > bottom) { boat.y = bottom; boat.vy = -Math.abs(boat.vy) * 0.4; }
+
+  // gentle rock while moving
+  boat.angle = Math.sin(t * 2.4) * 0.045 * clamp(Math.hypot(boat.vx, boat.vy) / scaled(120), 0, 1);
+
+  // wake ripples as the boat pushes through the water
+  wakeAcc += Math.hypot(boat.vx, boat.vy) * dt;
+  if (wakeAcc > scaled(26)) {
+    wakeAcc = 0;
+    addParticle({
+      kind: 'ring', x: boat.x - boat.vx * 0.03, y: boat.y - boat.vy * 0.03 + scaled(3),
+      vx: 0, vy: 0, life: 0.8, max: 0.8, r: scaled(2), grow: scaled(15),
+      color: 'rgba(255,255,255,0.22)', g: 0
+    });
+  }
+
+  if (boat.x > ledgeX() - boatR() * 0.7) startFall();
+}
+
+function updatePads(dt) {
+  var left = marginLeft() + padR();
+  var right = ledgeX() - padR() * 1.6;
+  var top = marginTop() + padR();
+  var bottom = H - marginBottom() - padR();
+  for (var i = 0; i < pads.length; i++) {
+    var p = pads[i];
+    if (p.state === 'sleep') {
+      var d = dist(boat.x, boat.y, p.x, p.y);
+      p.cool -= dt;
+
+      if (p.dartT > 0) {
+        // the pad is mid-burst, flying away from the boat
+        p.dartT -= dt;
+        p.x += p.dvx * dt;
+        p.y += p.dvy * dt;
+        var f = Math.max(0, 1 - 5 * dt);
+        p.dvx *= f; p.dvy *= f;
+        p.x = clamp(p.x, left, right);
+        p.y = clamp(p.y, top, bottom);
+        if (p.dartT <= 0) { p.dvx = 0; p.dvy = 0; }
+      } else if (d < scaled(DART_RANGE) && p.cool <= 0) {
+        // dart away at an angle, so you have to come from a surprise direction
+        p.cool = DART_COOLDOWN;
+        p.dartT = 0.28;
+        var dx = p.x - boat.x, dy = p.y - boat.y;
+        var ang = Math.atan2(dy, dx) + rand(-0.9, 0.9);
+        p.dvx = Math.cos(ang) * scaled(DART_SPEED);
+        p.dvy = Math.sin(ang) * scaled(DART_SPEED);
+        ringAt(p.x, p.y, 'rgba(180,255,225,0.5)', scaled(30), 0.4, padR() * 0.6);
+      } else {
+        // gentle nervous drift away from the boat
+        var adx = p.x - boat.x, ady = p.y - boat.y;
+        var ad = Math.hypot(adx, ady) || 1;
+        var shy = scaled(clamp(1 - d / scaled(120), 0, 1) * 16);
+        p.x += (adx / ad) * shy * dt;
+        p.y += (ady / ad) * shy * dt;
+        p.x = clamp(p.x, left, right);
+        p.y = clamp(p.y, top, bottom);
+      }
+
+      // wake the pad on contact
+      if (d < boatR() + padR()) wakePad(p);
+    } else if (p.state === 'waking') {
+      p.t += dt;
+      if (p.t >= p.wakeDur) { p.state = 'leaving'; p.t = 0; }
+    } else if (p.state === 'leaving') {
+      p.t += dt;
+      p.x += scaled(180 + p.t * 240) * dt;
+      p.y -= scaled(12) * dt;
+      if (p.x > W + padR() * 2) p.state = 'gone';
+    }
+  }
+}
+
+function updateParticles(dt) {
+  for (var i = particles.length - 1; i >= 0; i--) {
+    var p = particles[i];
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    if (p.g) p.vy += p.g * dt;
+    p.life -= dt;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+}
+
+function update(dt) {
+  if (phase === 'intro') {
+    var now = performance.now();
+    boat.y = H / 2 + Math.sin(now / 900) * 4 * s;
+    boat.angle = Math.sin(now / 1200) * 0.04;
+    updateParticles(dt);
+    return;
+  }
+  if (phase === 'playing') {
+    if (boat.falling) {
+      updateFall(dt);
+    } else {
+      elapsed += dt;
+      updatePhysics(dt);
+      updatePads(dt);
+      if (score >= TARGET) { showResult('won'); return; }
+      updateHud();
+    }
+    if (cueOn) {
+      cueT += dt;
+      if (cueT > 3.6) { cueOn = false; cueEl.classList.remove('on'); }
+    }
+    updateParticles(dt);
+    return;
+  }
+  // won / lost: finish any lingering particles and a mid-fall animation
+  updateParticles(dt);
+  if (boat.falling) updateFall(dt);
+}
+
+// ---- drawing ----
+function drawWater(t) {
+  var g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#2f8fa8');
+  g.addColorStop(0.6, '#1f7790');
+  g.addColorStop(1, '#0e4a60');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  // light caustic wave lines
+  ctx.lineWidth = 1.5 * s;
+  for (var i = 0; i < 6; i++) {
+    var y = marginTop() + (i + 0.35) * (H - marginTop() - marginBottom()) / 6;
+    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+    ctx.beginPath();
+    for (var x = marginLeft(); x <= ledgeX(); x += 8 * s) {
+      var yy = y + Math.sin(x * 0.03 + t * 1.2 + i * 1.1) * 2.5 * s;
+      if (x === marginLeft()) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+    }
+    ctx.stroke();
+  }
+}
+
+function drawWaterfall(t) {
+  // ledge lip
+  ctx.fillStyle = 'rgba(255,255,255,0.2)';
+  ctx.fillRect(ledgeX() - 2 * s, 0, 4 * s, H);
+
+  // vertical falling streaks
+  for (var x = ledgeX() + 4 * s; x < W; x += 10 * s) {
+    var off = (t * 240 * s) % (18 * s);
+    for (var y = -off; y < H; y += 18 * s) {
+      ctx.fillStyle = 'rgba(255,255,255,0.28)';
+      ctx.fillRect(x, y, 2.2 * s, 11 * s);
+    }
+  }
+  ctx.fillStyle = 'rgba(255,255,255,0.08)';
+  ctx.fillRect(ledgeX(), 0, W - ledgeX(), H);
+}
+
+function padPath(r) {
+  var phi = 0.5;
+  ctx.beginPath();
+  ctx.moveTo(r * Math.cos(phi), r * Math.sin(phi));
+  ctx.arc(0, 0, r, phi, -phi + Math.PI * 2, false);
+  ctx.lineTo(0, 0);
+  ctx.closePath();
+}
+
+function drawPads(t) {
+  for (var i = 0; i < pads.length; i++) {
+    var p = pads[i];
+    if (p.state === 'gone') continue;
+
+    var bob = Math.sin(t * p.bob + p.phase) * 2.2 * s;
+    var sway = Math.sin(t * 0.8 + p.phase) * 0.05;
+
+    var alpha = 1;
+    if (p.state === 'leaving') alpha = clamp(1 - p.t / 0.6, 0, 1);
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(p.x, p.y + bob);
+    ctx.rotate(sway - 0.4);
+
+    if (p.state === 'sleep') {
+      // sleeping pads are folded (squashed) and pulse softly
+      var fold = 0.62 + Math.sin(t * 1.6 + p.phase) * 0.08;
+      ctx.scale(1, fold);
+      var rg = ctx.createRadialGradient(-padR() * 0.3, -padR() * 0.3, 2, 0, 0, padR() * 1.1);
+      rg.addColorStop(0, '#3d8f63');
+      rg.addColorStop(1, '#1f5f40');
+      ctx.fillStyle = rg;
+      padPath(padR());
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(12,40,28,0.5)';
+      ctx.lineWidth = 1.4 * s;
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+      ctx.beginPath();
+      ctx.moveTo(0, 0); ctx.lineTo(0, padR() * 0.55);
+      ctx.stroke();
+    } else {
+      // waking / leaving pads open flat and glow
+      var k = p.state === 'waking' ? clamp(p.t / p.wakeDur, 0, 1) : 1;
+      var r = padR() * (0.7 + 0.3 * k);
+      var rg2 = ctx.createRadialGradient(-r * 0.3, -r * 0.3, 2, 0, 0, r * 1.1);
+      rg2.addColorStop(0, '#8fe3b7');
+      rg2.addColorStop(1, '#3fb873');
+      ctx.fillStyle = rg2;
+      padPath(r);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(12,50,32,0.5)';
+      ctx.lineWidth = 1.4 * s;
+      ctx.stroke();
+
+      if (p.state === 'waking') {
+        ctx.strokeStyle = 'rgba(150,255,210,' + (0.7 * (1 - k)) + ')';
+        ctx.lineWidth = 2.5 * s;
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 7 * s + 9 * s * k, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+}
+
+function drawBoat(t) {
+  if (boat.falling && boat.fallT > 1.05) {
+    ctx.globalAlpha = clamp(1 - (boat.fallT - 1.05) / 0.2, 0, 1);
+  }
+  var u = boatR() * 1.9;
+  var lean = clamp(boat.vx / scaled(200), -1, 1) * 0.16;
+  var roll = boat.falling ? boat.angle : boat.angle + lean + Math.sin(t * 1.6) * 0.02;
+
+  ctx.save();
+  ctx.translate(boat.x, boat.y);
+  ctx.rotate(roll);
+
+  // soft shadow on the water
+  ctx.fillStyle = 'rgba(4,20,28,0.18)';
+  ctx.beginPath();
+  ctx.ellipse(0, u * 0.2, u * 0.95, u * 0.26, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  var paper = '#f5f1e6', shade = '#dcd6c2', line = '#a49d87';
+
+  // rear wall (the tall fold)
+  ctx.fillStyle = paper;
+  ctx.beginPath();
+  ctx.moveTo(-0.75 * u, 0.14 * u);
+  ctx.lineTo(0.0 * u, -0.62 * u);
+  ctx.lineTo(0.78 * u, 0.14 * u);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = line; ctx.lineWidth = Math.max(1, 1.1 * s);
+  ctx.stroke();
+
+  // front fold (darker facet)
+  ctx.fillStyle = shade;
+  ctx.beginPath();
+  ctx.moveTo(0.0 * u, -0.62 * u);
+  ctx.lineTo(0.78 * u, 0.14 * u);
+  ctx.lineTo(0.34 * u, -0.1 * u);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // open hull interior shadow at the base
+  ctx.fillStyle = '#8f8a7a';
+  ctx.beginPath();
+  ctx.moveTo(-0.34 * u, 0.14 * u);
+  ctx.lineTo(0.34 * u, 0.14 * u);
+  ctx.lineTo(0.0 * u, 0.44 * u);
+  ctx.closePath();
+  ctx.fill();
+
+  // center crease
+  ctx.strokeStyle = line; ctx.lineWidth = Math.max(1, 1.1 * s);
+  ctx.beginPath();
+  ctx.moveTo(0.0 * u, -0.62 * u);
+  ctx.lineTo(0.0 * u, 0.44 * u);
+  ctx.stroke();
+
+  ctx.restore();
+  ctx.globalAlpha = 1;
+}
+
+function drawParticles() {
+  for (var i = 0; i < particles.length; i++) {
+    var p = particles[i];
+    var a = clamp(p.life / p.max, 0, 1);
+    if (p.kind === 'ring') {
+      var frac = 1 - p.life / p.max;
+      ctx.strokeStyle = p.color;
+      ctx.globalAlpha = a * 0.6;
+      ctx.lineWidth = 2 * s;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r + frac * p.grow, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = p.color;
+      ctx.globalAlpha = a;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, Math.max(0.3, p.r * a), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+function draw() {
+  var t = performance.now() / 1000;
+  drawWater(t);
+  drawWaterfall(t);
+  drawPads(t);
+  drawBoat(t);
+  drawParticles();
+
+  // soft vignette
+  var vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.4, W / 2, H / 2, Math.max(W, H) * 0.75);
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(1, 'rgba(4,18,28,0.35)');
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, W, H);
+}
+
+// ---- input ----
+function toLocal(e) {
+  var r = c.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+
+function onDown(e) {
+  var p = toLocal(e);
+  px = p.x; py = p.y; hasPointer = true;
+  downTime = performance.now(); downX = p.x; downY = p.y;
+  if (phase === 'playing') {
+    pointerDown = true;
+    ringAt(px, py, 'rgba(180,240,255,0.55)', scaled(26), 0.5, scaled(4));
+  }
+  if (e.cancelable) e.preventDefault();
+}
+function onMove(e) {
+  var p = toLocal(e);
+  px = p.x; py = p.y; hasPointer = true;
+}
+function onUp() {
+  var wasTapping = pointerDown && phase === 'playing';
+  pointerDown = false;
+  if (wasTapping) {
+    var dt = (performance.now() - downTime) / 1000;
+    var moved = Math.hypot(px - downX, py - downY);
+    if (dt < TAP_TIME && moved < scaled(TAP_MOVE)) {
+      var dx = px - boat.x, dy = py - boat.y;
+      var d = Math.hypot(dx, dy) || 1;
+      boat.vx += (dx / d) * scaled(TAP_IMPULSE);
+      boat.vy += (dy / d) * scaled(TAP_IMPULSE);
+      ringAt(px, py, 'rgba(190,244,255,0.8)', scaled(42), 0.6, scaled(6));
+    }
+  }
+}
+
+window.addEventListener('pointerdown', onDown);
+window.addEventListener('pointermove', onMove);
+window.addEventListener('pointerup', onUp);
+window.addEventListener('pointercancel', onUp);
+window.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+startBtn.addEventListener('click', function () { startGame(); });
+
+// ---- init & loop ----
+resize();
+spawnBoat();
+padSpawn();
+updateHud();
+padsEl.style.visibility = 'hidden';
+timerEl.style.visibility = 'hidden';
+
+var last = performance.now();
+function frame(now) {
+  var dt = Math.min(0.05, (now - last) / 1000 || 0.016);
+  last = now;
+  update(dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+{
+  "scenarios": [
+    {
+      "id": "little-ai",
+      "title": "Little AI",
+      "run": {
+        "problem": "a simple app to teach 5 years old about AI",
+        "context": "",
+        "research": "off",
+        "ideas_per_agent": 3,
+        "top": 2,
+        "refine": true
+      },
+      "expect": {
+        "winners_by": "agents"
+      }
+    }
+  ]
+}

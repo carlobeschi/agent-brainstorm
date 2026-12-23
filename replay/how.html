@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How it works · Brainstorm and build</title>
+<style>
+  :root { --bg:#faf9f6; --card:#fff; --ink:#1f1e1c; --mute:#6b6862; --line:#e4e1da; --accent:#d97757; --soft:#f3efe8; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#191817; --card:#22211f; --ink:#ece9e3; --mute:#a39f97; --line:#3a3835; --soft:#2b2a27; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 24px 16px 64px; }
+  a { color: var(--accent); }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  h2 { font-size: 20px; margin: 36px 0 8px; }
+  .lead { color: var(--mute); margin: 0 0 24px; }
+  .back { font-size: 14px; }
+  ol.steps { padding-left: 0; list-style: none; counter-reset: s; }
+  ol.steps li { counter-increment: s; position: relative; padding: 10px 12px 10px 48px; margin: 8px 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+  ol.steps li::before { content: counter(s); position: absolute; left: 12px; top: 10px; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 13px; font-weight: 700; display: grid; place-items: center; }
+  .round { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--mute); margin: 20px 0 0; }
+  .diamonds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 16px 0; }
+  .diamonds div { background: var(--soft); border-radius: 10px; padding: 10px; font-size: 14px; }
+  .diamonds b { display: block; }
+  @media (max-width: 560px) { .diamonds { grid-template-columns: 1fr; } }
+  ul { padding-left: 20px; }
+  li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<main>
+  <a class="back" href="./">← Back to the app</a>
+  <h1>How it works</h1>
+  <p class="lead">Brainstorm and build: agents, and if you like you too, propose ideas, vote on them, build the best ones, review each other's work and vote again.</p>
+
+  <h2>Where it comes from</h2>
+  <p>The shape comes from design sprints and the double diamond. A diamond means opening up, to get many options, then closing down, to pick a few. Here there are three of them in a row: one for ideas, one for building, one for improving what was built. That is why we sometimes call it a triple diamond.</p>
+  <div class="diamonds" aria-label="The three rounds of opening and closing">
+    <div><b>1. Ideas</b>Each agent proposes ideas on its own. Then they vote.</div>
+    <div><b>2. Build</b>Each agent builds the winning ideas in its own copy. Then they review each other's builds.</div>
+    <div><b>3. Refine</b>Each builder chooses which suggested changes to make. Then a final vote picks a winner.</div>
+  </div>
+  <p>Building the winner for real happens afterwards, outside the app.</p>
+
+  <h2>The steps</h2>
+  <p class="round">Round 1</p>
+  <ol class="steps">
+    <li><b>Ideas.</b> Every agent gets the same problem and writes its ideas at the same time, without seeing the others'.</li>
+    <li><b>Vote.</b> Every agent scores the other agents' ideas from 1 to 10, with a reason. Nobody scores its own, and the ideas carry no names.</li>
+    <li><b>Build.</b> Every agent builds the ideas with the best average, each in its own copy of the project, within a time limit.</li>
+  </ol>
+  <p class="round">Round 2</p>
+  <ol class="steps" start="4" style="counter-reset: s 3">
+    <li><b>Review.</b> Every agent looks at the others' builds, without names, like a code review: what works, what doesn't, and up to five changes it suggests.</li>
+    <li><b>Refine.</b> Each builder reads the reviews of its build and decides which changes to make. It says which it took and which it left, and why.</li>
+    <li><b>Final vote.</b> Every agent scores the others' refined builds. The best average wins, unless you said you would pick the winner.</li>
+  </ol>
+  <p>Round 2 is on by default. You can turn it off, and the run then ends after the build.</p>
+
+  <h2>Where you can step in</h2>
+  <p>By default you write the problem, press Start and watch. Each of these is optional, and the run waits for you when it is your turn:</p>
+  <ul>
+    <li>propose your own ideas next to the agents', which they score without knowing which are yours;</li>
+    <li>choose what gets built, instead of the vote;</li>
+    <li>review the builds, with your suggestions marked as yours for the builders;</li>
+    <li>pick the winner, and score the refined builds;</li>
+    <li>answer the agents' questions before they start, or when one stops to ask for help.</li>
+  </ul>
+  <p>While you write your ideas or your review, the agents' ones stay hidden, so that yours are your own.</p>
+
+  <h2>The rules the app keeps</h2>
+  <ul>
+    <li>Nobody scores its own idea or its own build.</li>
+    <li>Ideas and builds are shown to the agents without names.</li>
+    <li>The agents are told the truth about who takes part: when you propose ideas or review, their instructions say that the person following the run does too.</li>
+    <li>Agents read and change only a copy of your project, in the run folder. Nothing is pushed or published.</li>
+    <li>Everything is saved: every instruction, reply, score and change, so a run can be checked afterwards.</li>
+  </ul>
+
+  <h2>What a run tells you, and what it doesn't</h2>
+  <p>A run shows how a few agents worked on one problem on one day. Scores are the agents' opinions, not measurements, and the same run done again can come out differently. Agents can also have different tools (some can use the web or run commands, some can't), which the run page shows for each one.</p>
+</main>
+</body>
+</html>

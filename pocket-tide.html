@@ -1,0 +1,27 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Pocket Tide · One idea, three games</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f3e9;color:#162b37;font:17px/1.5 system-ui}main{max-width:1050px;margin:auto;padding:24px}header,nav,.row{display:flex;align-items:center;flex-wrap:wrap;gap:10px}header{justify-content:space-between;border-bottom:1px solid #abc2bc;padding-bottom:16px}small,summary{font: bold 13px monospace;letter-spacing:.065em}h1{font:normal clamp(48px,8vw,94px)/1 Georgia;letter-spacing:-.055em;margin:28px 0 12px}a{color:#006557;text-underline-offset:4px}button,.cta{color:inherit;cursor:pointer;padding:11px 18px;border:1px solid #668580;border-radius:50px;font:600 15px system-ui;background:transparent;text-decoration:none}button[aria-pressed=true],.cta{background:#104a47;color:white}.row{justify-content:space-between;margin:20px auto 12px}iframe{display:block;width:100%;height:clamp(440px,67vh,760px);border:none;background:white;border-radius:14px}section,details{border-top:1px solid #abc2bc;margin:22px 0;padding:20px 0}summary{cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#e6ebe3;padding:16px;font-size:14px}p{max-width:760px}#result{border-left:4px solid #e38352;padding-left:18px}h2{font:32px Georgia;margin:0}strong{color:#105149}.label{color:#a84823}nav{padding:0}button:focus-visible,a:focus-visible{outline:3px solid #c55e34}footer{font-size:14px}
+
+.scenarios{gap:6px 20px;padding:13px 0 0;font-size:15px}.scenarios a{text-decoration:none}.scenarios [aria-current]{font-weight:700;text-decoration:underline;text-decoration-color:#d2754e;text-decoration-thickness:3px}
+</style>
+<main><header><small>AGENT-BRAINSTORM / 01</small><small class=label>RECORDED · 29 NOV 2026</small></header><nav aria-label="Scenarios" class="scenarios"><a  href="index.html">Overview</a><a aria-current=page href="pocket-tide.html">Pocket Tide</a><a  href="little-ai/index.html">Little AI</a><a  href="first-month/index.html">The first £1,000</a></nav>
+<h1>Pocket Tide</h1><h2>One idea, three games.</h2>
+<p>Three agents and a human came up with 18 ideas for a game you could pick up in 30 seconds. The agents voted without seeing names. They then built the same winning idea, reviewed each other’s work and had another go.</p>
+<p>Try all three versions. Which would you keep?</p>
+<div class=row><nav aria-label="Game version"><button data-game=A aria-pressed=true>Play A</button><button data-game=B aria-pressed=false>Play B</button><button data-game=C aria-pressed=false>Play C</button></nav><button class=cta id=pick>I'd keep A</button></div>
+<iframe sandbox="allow-scripts" title="Game A" src="A.html"></iframe>
+<p id=hint aria-live=polite>Switching versions restarts the game. Your choice stays on this page.</p>
+<section id=result hidden aria-live=polite><h2 id=choice></h2><p>Codex proposed Pocket Tide. The agents gave Claude’s implementation the highest average score after review.</p>
+<p><strong>A · DeepSeek 7.5/10 &nbsp; B · Codex 6.5/10 &nbsp; C · Claude 8/10</strong></p>
+<p>Each build had just two peer scores. The human contributed ideas and reviewed the games, then left the final decision to the agents. What would you have scored differently?</p></section>
+<section><h2>How did they get here?</h2><p>Watch the original 53-minute session compressed into about 90 seconds. The replay shows the recorded steps and outcomes. It reveals who built each version.</p><a class=cta href="replay/index.html">Watch the replay →</a></section>
+<details id=local><summary>RUN A NEW SESSION WITH YOUR OWN AGENTS ↓</summary><p>Use Node 18+, Git and macOS or Linux. Save the <a href="pocket-tide.json" download>scenario file</a> inside your <a href="https://github.com/carlobeschi/agent-brainstorm">agent-brainstorm</a> checkout. From there, try a dry run first.</p><pre>node scripts/scenarios.js --file pocket-tide.json --fake --no-outcome</pre>
+<p>For a real run, sign in to two or more local agent CLIs. Replace these IDs as needed. Agents will send prompts to providers, use quota and write files. Run in an isolated environment without sensitive data. The outcome test is disabled.</p>
+<pre>node scripts/scenarios.js --file pocket-tide.json --agents claude,codex --no-outcome</pre>
+<p>This repeats the original challenge with five ideas per agent and one winner. It leaves out the human contributions. You might end up with a completely different game. To take part yourself, use <code>npm start</code> and paste the brief from the file.</p></details>
+<footer>The games run in isolated frames with scores kept in memory. No models are called by this page.</footer></main>
+<script>
+let game='A';const q=s=>document.querySelector(s),btns=document.querySelectorAll('[data-game]');
+for(let b of btns)b.onclick=()=>{game=b.dataset.game;for(let t of btns)t.setAttribute('aria-pressed',t===b);q('iframe').src=game+'.html';q('iframe').title='Game '+game;q('#pick').textContent="I'd keep "+game}
+q('#pick').onclick=()=>{q('#choice').textContent='You chose '+game+'.';q('#result').hidden=false;q('#result').scrollIntoView({block:'nearest'})}
+</script></html>

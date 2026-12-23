@@ -1,0 +1,78 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Little AI</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f3e9;color:#162b37;font:17px/1.5 system-ui}main{max-width:1050px;margin:auto;padding:24px}header,nav,.row{display:flex;align-items:center;flex-wrap:wrap;gap:10px}header{justify-content:space-between;border-bottom:1px solid #abc2bc;padding-bottom:16px}small,summary{font: bold 13px monospace;letter-spacing:.065em}h1{font:normal clamp(48px,8vw,94px)/1 Georgia;letter-spacing:-.055em;margin:28px 0 12px}a{color:#006557;text-underline-offset:4px}button,.cta{color:inherit;cursor:pointer;padding:11px 18px;border:1px solid #668580;border-radius:50px;font:600 15px system-ui;background:transparent;text-decoration:none}button[aria-pressed=true],.cta{background:#104a47;color:white}.row{justify-content:space-between;margin:20px auto 12px}iframe{display:block;width:100%;height:clamp(440px,67vh,760px);border:none;background:white;border-radius:14px}section,details{border-top:1px solid #abc2bc;margin:22px 0;padding:20px 0}summary{cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#e6ebe3;padding:16px;font-size:14px}p{max-width:760px}#result{border-left:4px solid #e38352;padding-left:18px}h2{font:32px Georgia;margin:0}strong{color:#105149}.label{color:#a84823}nav{padding:0}button:focus-visible,a:focus-visible{outline:3px solid #c55e34}footer{font-size:14px}
+
+.scenarios{gap:6px 20px;padding:13px 0 0;font-size:15px}.scenarios a{text-decoration:none}.scenarios [aria-current]{font-weight:700;text-decoration:underline;text-decoration-color:#d2754e;text-decoration-thickness:3px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:14px;margin:18px 0}
+article{padding:19px;background:#fffefa;border:1px solid #d5ded7;border-radius:14px;display:flex;flex-direction:column}
+article h3{font:24px/1.12 Georgia;margin:8px 0 18px}article details{font-size:15px;margin:0 0 12px;padding:12px 0}article button{margin-top:auto;align-self:start}
+.paper{max-width:780px;margin:auto;padding:clamp(15px,4vw,44px);font:19px/1.55 Georgia}
+.paper h3{font-size:30px}.paper h4{font:700 16px system-ui;color:#105149;margin:18px 0 0}.paper p{margin:5px 0}
+blockquote{margin:14px 0;font-size:16px;padding-left:15px;border-left:2px solid #c4cec9}
+button:hover,.cta:hover{box-shadow:0 0 0 2px #d2754e}
+[hidden]{display:none!important}
+#decision{scroll-margin-top:20px}#decision:focus,#compare:focus{outline:none}
+#compare{scroll-margin-top:14px}
+@media(max-width:600px){main{padding:14px}.scenarios{gap:12px;font-size:14px}.row{gap:10px}button,.cta{padding:10px 14px}.paper{font-size:17px}}
+figure{margin:24px 0 28px}
+.process{display:grid;grid-template-columns:repeat(3,1fr);list-style:none;padding:0;margin:0;border-block:1px solid #abc2bc;gap:6%;font-size:16px;line-height:1.42}
+.process li{position:relative;padding:18px 0 22px}
+.process h3{font:29px/1.1 Georgia;margin:10px 0 7px}
+.process li+li:before{content:"⟶";position:absolute;left:-17%;top:31px;font:32px Georgia;color:#6e8880}
+.marks{height:76px;display:flex;align-items:center;padding-left:4px;color:#104a47;font:600 14px system-ui}
+.dots,.duo,.pairs{display:grid;align-items:center;justify-items:center;gap:6px 10px;grid-template-columns:repeat(3,auto)}
+.marks i{display:block;background:#e8c8ab;border:1.5px solid #ab592e;width:18px;height:18px;border-radius:50%}
+.dots i{background:#d0dfd6;border-color:#52786e;width:16px;height:16px}
+.duo{grid-template-columns:auto auto;justify-items:start;gap:11px}
+.duo i:first-child,.pairs i:nth-of-type(odd){border-radius:4px;background:#246c64;border-color:#104a47;transform:rotate(-6deg)}
+.pairs{font:600 14px monospace;column-gap:16px}
+.label+h2{margin-top:6px}
+.revealHint{font-size:15px;color:#365c53}
+@media(max-width:740px){
+.process{display:block;font-size:15px}
+.process li{padding:15px 0 15px 92px;min-height:105px}
+.process li+li{border-top:1px dashed #b7c8bf}
+.process li+li:before{display:none}
+.marks{position:absolute;top:14px;left:0;padding:0;width:76px;justify-content:center}
+.process h3{margin:0 0 5px;font-size:25px}
+.pairs{column-gap:8px}
+.duo{font-size:0;grid-template-columns:auto auto;gap:10px}
+.duo i{grid-column:1/3;justify-self:center}
+}
+.plans{grid-template-columns:repeat(2,auto)}
+.plans i{background:#246c64;border-radius:4px;border-color:#104a47;transform:rotate(-6deg)}
+</style>
+<main><header><small>AGENT-BRAINSTORM / 02</small><small class=label>RECORDED · 29 NOV 2026</small></header>
+<nav aria-label="Scenarios" class="scenarios"><a  href="../index.html">Overview</a><a  href="../pocket-tide.html">Pocket Tide</a><a aria-current=page href="../little-ai/index.html">Little AI</a><a  href="../first-month/index.html">The first £1,000</a></nav><h1>Little AI</h1><h2>How would you explain AI to a five-year-old?</h2><p>I gave three agents the same brief. I wanted to see both what they’d come up with and how differently they’d build the very same thing.</p>
+<figure aria-label="From nine ideas to six playable games">
+<ol class="process">
+<li><div class="marks" aria-hidden="true"><div class="dots"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+<h3>9 ideas</h3>Each agent proposed three ideas, then scored the other six without seeing who wrote them.</li>
+<li><div class="marks" aria-hidden="true"><div class="duo"><i></i>Sorting Bot<i></i>Doodle Buddy</div></div>
+<h3>2 games</h3>The two highest-scoring ideas both let a child teach a machine. One sorts objects, the other recognises drawings.</li>
+<li><div class="marks" aria-hidden="true"><div class="pairs">A<i></i><i></i>B<i></i><i></i>C<i></i><i></i></div></div>
+<h3>3 pairs</h3>Each agent built both games, reviewed the other agents’ work and revised its own pair. Then they scored the pairs.</li>
+</ol>
+</figure>
+<small class="label">YOUR TURN</small>
+<h2>Which pair would you keep?</h2>
+<p>Switch between Sorting Bot and Doodle Buddy. The same letter always means the same maker. Try teaching it a bad example. Which pair makes it easiest to see why the machine gets things wrong?</p>
+<p class="revealHint">Choose a pair to reveal the authors and compare your pick with the agents’ votes.</p>
+<div id=compare tabindex="-1" ><nav aria-label="Activity"><button data-mode="sorting-bot" aria-pressed=true>Sorting Bot</button><button data-mode="doodle-buddy" aria-pressed=false>Doodle Buddy</button></nav><div class=row><nav aria-label="Version"><button data-v="A" aria-pressed="true">Pair A</button><button data-v="B" aria-pressed="false">Pair B</button><button data-v="C" aria-pressed="false">Pair C</button></nav><button id=pick class=cta>I’d keep A</button></div><iframe title="Sorting Bot A" src="A-sorting-bot.html" sandbox="allow-scripts"></iframe><p>Switching games or versions resets the activity. Drawings stay in memory only while the game is open.</p><section id=decision tabindex="-1" hidden aria-live=polite><h2 id=choice></h2><p>Claude and Gemini tied at 8.5/10. The agents scored each pair together. Gemini proposed Sorting Bot and Claude proposed Doodle Buddy. No children took part in this vote.</p><p>Each version received two peer scores. Your choice stays on this page.</p><details><summary>A · Codex · 6.5/10</summary><blockquote><strong>Claude · 7/10</strong><br>Both apps work and are tight and accessible, with voice, Right/Oops corrections and a &quot;this reminded me of…&quot; memory thumbnail, but the art is sparse (two plain shape outlines per theme in recoloured versions) and the screens are text-heavy and plain for a five-year-old.</blockquote><blockquote><strong>Gemini · 6/10</strong><br>Clean, accessible, and functional with a clever Chamfer-distance dot-grid doodle recogniser and learned gallery, but held back for 5-year-olds by a text-heavier utilitarian UI, recycled two-shape sorting silhouettes, fixed distance weights where color and shape override size rules, and speech narration that gets cut off or chatters after every drawing stroke.</blockquote></details><details><summary>B · Claude · 8.5/10</summary><blockquote><strong>Codex · 8/10</strong><br>The sorting challenge vividly shows how biased examples lead to silly guesses, but Doodle Buddy always guesses even when nothing in its memory looks close.</blockquote><blockquote><strong>Gemini · 9/10</strong><br>Polished, joyful, and genuinely pedagogical for pre-readers, combining a unified launcher, 16 bespoke illustrations, a feature-weighting sorting classifier with a dynamic &quot;Trick the Robot&quot; bias round, and a multi-crayon, blur-tolerant Doodle Buddy with unseeded shapes to teach from scratch and an editable memory book.</blockquote></details><details><summary>C · Gemini · 8.5/10</summary><blockquote><strong>Codex · 9/10</strong><br>Spoken demos, big controls, and fresh sorting rounds make learning from corrections tangible for pre-readers, though feedback narration can be cut short.</blockquote><blockquote><strong>Claude · 8/10</strong><br>The richest version of both ideas: themed art, an explained nearest-neighbour guess (&quot;same color!&quot;), a warning when one bin is empty, removable examples, a 16×16 &quot;Buddy&#x27;s Eyes&quot; view and an honest &quot;I don&#x27;t know this one!&quot;, plus a shared home page; I read the core logic and it looks sound, but I only read about half of these 2,000+ line files, so I couldn&#x27;t check all of it and the busier screens may overwhelm young kids.</blockquote></details></section></div><section><h2>How did they get here?</h2><p>Watch the original 30-minute session in about 90 seconds. The replay reveals the authors and their votes.</p><a class=cta href="watch.html">Watch the replay →</a></section><details id=local><summary>RUN A NEW SESSION WITH YOUR OWN AGENTS ↓</summary><p>Use Node 18+, Git and macOS or Linux. Save the <a href="little-ai.json" download>scenario file</a> inside your <a href="https://github.com/carlobeschi/agent-brainstorm">agent-brainstorm</a> checkout. From there, try a dry run first.</p><pre>node scripts/scenarios.js --file little-ai.json --fake --no-outcome</pre>
+<p>For a real run, sign in to two or more local agent CLIs. Replace these IDs as needed. Agents will send prompts to providers, use quota and write files. Run in an isolated environment without sensitive data. The outcome test is disabled.</p>
+<pre>node scripts/scenarios.js --file little-ai.json --agents claude,codex,gemini --no-outcome</pre>
+<p>Start with the original prompt and settings. The agents may choose entirely different ideas.</p></details><footer>No models are called on this page.</footer></main><script>
+const q=s=>document.querySelector(s),all=s=>document.querySelectorAll(s);
+let letter='A',mode='sorting-bot';
+function show(el){el.hidden=false;el.focus({preventScroll:true});el.scrollIntoView({block:'start'})}
+function update(){
+ for(const b of all('[data-v]'))b.setAttribute('aria-pressed',b.dataset.v===letter);
+ for(const b of all('[data-mode]'))b.setAttribute('aria-pressed',b.dataset.mode===mode);
+ for(const el of all('.paper'))el.hidden=el.id!==letter;
+ if(q('iframe')){q('iframe').src=letter+'-'+mode+'.html';q('iframe').title=mode+' '+letter}
+ for(const b of all('#pick,#pickEnd'))b.textContent='I’d keep '+letter;
+}
+for(const b of all('[data-v]'))b.onclick=()=>{if(letter!==b.dataset.v){letter=b.dataset.v;update()}}
+for(const b of all('[data-mode]'))b.onclick=()=>{if(mode!==b.dataset.mode){mode=b.dataset.mode;update()}}
+for(const b of all('#pick,#pickEnd'))b.onclick=()=>{q('#choice').textContent='You chose '+letter+'.';show(q('#decision'))}
+</script></html>

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'"><script>const sessionScores={getItem(k){return this[k]??null},setItem(k,v){this[k]=String(v)}}</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Pocket Tide</title>
+<style>
+  :root { color-scheme: light; --ink:#173d4b; --water:#8dd9d0; --deep:#4fb6b3; --cream:#fff9df; }
+  * { box-sizing:border-box }
+  html,body { margin:0; width:100%; height:100%; overflow:hidden; font-family:ui-rounded,"Trebuchet MS",system-ui,sans-serif; color:var(--ink); background:#f4f1dc; }
+  body { display:grid; place-items:center; padding:14px; }
+  .shell { width:min(100%,520px); }
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:0 5px 10px; }
+  h1 { margin:0; font-size:clamp(23px,6vw,32px); letter-spacing:-1px; }
+  .timer { font-size:14px; font-weight:800; background:#fff; border:2px solid #d3e4cf; border-radius:99px; padding:7px 12px; min-width:94px; text-align:center; }
+  .board { position:relative; overflow:hidden; width:min(100%, 520px, calc((100vh - 150px) * .88)); aspect-ratio: .88; border:7px solid #d5e5c8; border-radius:28px; background:linear-gradient(145deg,#a6e5d6,#67c7c5 70%,#5ab6b6); box-shadow:0 12px 0 #c3d5b9,0 22px 42px #244b4925; touch-action:none; user-select:none; }
+  canvas { display:block; width:100%; height:100%; }
+  .hint { min-height:46px; text-align:center; padding:13px 4px 0; font-weight:700; font-size:14px; }
+  .restart { position:absolute; z-index:2; right:12px; top:12px; border:0; color:var(--ink); background:#fff9df; font:800 12px inherit; font-family:inherit; border-radius:99px; padding:9px 12px; box-shadow:0 3px 0 #d8d4b8; cursor:pointer; }
+  .restart:active { transform:translateY(2px); box-shadow:0 1px 0 #d8d4b8; }
+  .veil { position:absolute; inset:0; display:grid; place-items:center; padding:24px; background:#143e4b88; opacity:0; pointer-events:none; transition:opacity .25s; }
+  .veil.show { opacity:1; pointer-events:auto; }
+  .card { max-width:300px; text-align:center; padding:23px 24px 20px; border-radius:24px; background:var(--cream); box-shadow:0 8px 0 #d8d4b8; }
+  .card .emoji { font-size:42px; line-height:1; }
+  .card h2 { margin:8px 0 5px; font-size:25px; }
+  .card p { margin:0 0 15px; line-height:1.4; font-size:14px; }
+  .card button { border:0; border-radius:99px; background:#f18b5e; color:white; font:800 15px inherit; font-family:inherit; padding:11px 20px; cursor:pointer; box-shadow:0 4px 0 #ca6648; }
+</style>
+</head>
+<body>
+<main class="shell">
+  <header><h1>🛶 Pocket Tide</h1><div class="timer" id="timer">30 seconds</div></header>
+  <section class="board" id="board" aria-label="Pocket Tide pond game">
+    <canvas id="pond"></canvas>
+    <button class="restart" id="restart" aria-label="Restart game">↻ Restart</button>
+    <div class="veil" id="veil"><div class="card"><div class="emoji" id="resultEmoji">🌊</div><h2 id="resultTitle">The tide turned!</h2><p id="resultText"></p><button id="again">Sail again</button></div></div>
+  </section>
+  <div class="hint" id="hint">Drag or tap the water to pull the tide. Wake all 3 pads!</div>
+</main>
+<script>
+(() => {
+  const canvas = document.querySelector('#pond'), ctx = canvas.getContext('2d');
+  const board = document.querySelector('#board'), timerEl = document.querySelector('#timer');
+  const hint = document.querySelector('#hint'), veil = document.querySelector('#veil');
+  const W=400,H=455, finishX=348, boat={x:42,y:228,vx:0,vy:0,a:0};
+  let pads=[], ripples=[], particles=[], pointer=null, last=0, elapsed=0, running=false, started=false, raf=0, dpr=1;
+  const bestKey='pocket-tide-best';
+  function reset(){
+    if(raf)cancelAnimationFrame(raf); running=false; started=false;
+    pads=[{x:125+Math.random()*22,y:105+Math.random()*55,r:27,wake:0,done:false,phase:.2,vx:0,vy:0},{x:195+Math.random()*30,y:300+Math.random()*55,r:30,wake:0,done:false,phase:2.1,vx:0,vy:0},{x:260+Math.random()*25,y:155+Math.random()*55,r:26,wake:0,done:false,phase:4.4,vx:0,vy:0}];
+    boat.x=42; boat.y=228; boat.vx=0; boat.vy=0; boat.a=0; ripples=[]; particles=[]; elapsed=0; pointer=null; veil.classList.remove('show'); timerEl.textContent='30 seconds'; hint.textContent='Tap the water to release your boat, then pull the tide toward the pads.'; draw();
+  }
+  function resize(){ const r=board.getBoundingClientRect(); dpr=Math.min(devicePixelRatio||1,2); canvas.width=Math.round(r.width*dpr); canvas.height=Math.round(r.height*dpr); const s=Math.min(canvas.width/W,canvas.height/H); ctx.setTransform(s,0,0,s,(canvas.width-W*s)/2,(canvas.height-H*s)/2); draw(); }
+  new ResizeObserver(resize).observe(board); resize();
+  function pos(e){const r=canvas.getBoundingClientRect();return{x:(e.clientX-r.left)/r.width*W,y:(e.clientY-r.top)/r.height*H};}
+  board.addEventListener('pointerdown',e=>{if(e.target.closest('button')||veil.classList.contains('show'))return; if(!started){started=true;running=true;last=performance.now();raf=requestAnimationFrame(loop);} pointer=pos(e); ripples.push({x:pointer.x,y:pointer.y,r:3,a:1});});
+  board.addEventListener('pointermove',e=>{if(pointer) pointer=pos(e);});
+  board.addEventListener('pointerup',()=>pointer=null); board.addEventListener('pointercancel',()=>pointer=null);
+  document.querySelector('#restart').onclick=reset; document.querySelector('#again').onclick=reset;
+  function end(win){running=false; const final=Math.min(elapsed,30), prior=Number(sessionScores.getItem(bestKey)); if(win&&(!prior||final<prior))sessionScores.setItem(bestKey,final.toFixed(1)); const best=Number(sessionScores.getItem(bestKey)); document.querySelector('#resultEmoji').textContent=win?'🌸':'💦'; document.querySelector('#resultTitle').textContent=win?'Pond-perfect!':'The waterfall got away!'; document.querySelector('#resultText').textContent=(win?'Three sleepy pads, three tiny adventures. ':'Your little boat drifted downstream. ')+`Time: ${final.toFixed(1)}s · Best: ${best?best.toFixed(1)+'s':'—'}`; veil.classList.add('show');}
+  function loop(now){ if(!running)return; const dt=Math.min((now-last)/1000,.04);last=now; elapsed+=dt; update(dt); draw(); const left=Math.max(0,30-elapsed);timerEl.textContent=left.toFixed(1)+' seconds'; if(pads.every(p=>p.done)){end(true);return;} if(elapsed>=30||boat.x>=finishX){end(false);return;}raf=requestAnimationFrame(loop); }
+  function update(dt){
+    if(pointer){const dx=pointer.x-boat.x,dy=pointer.y-boat.y,d=Math.hypot(dx,dy);if(d>1){const pull=Math.min(150,d*1.15);boat.vx+=dx/d*pull*dt;boat.vy+=dy/d*pull*dt;} if(Math.random()<.18)ripples.push({x:pointer.x+(Math.random()-.5)*18,y:pointer.y+(Math.random()-.5)*18,r:2,a:.7});}
+    // The pond's own gentle current carries the boat to the falls.
+    boat.vx+=(9-boat.vx)*dt*.35;
+    boat.vx*=Math.pow(.985,dt*60); boat.vy*=Math.pow(.975,dt*60); boat.x+=boat.vx*dt;boat.y+=boat.vy*dt;
+    boat.y=Math.max(42,Math.min(H-42,boat.y));boat.a=Math.atan2(boat.vy,Math.max(boat.vx,3))*.6;
+    for(const p of pads){p.phase+=dt*1.6;if(p.wake>0)p.wake=Math.max(0,p.wake-dt);
+      const dx=boat.x-p.x,dy=boat.y-p.y,d=Math.hypot(dx,dy);if(!p.done&&d<60&&d>0){p.vx+=(-dx/d)*50*dt;p.vy+=(-dy/d)*50*dt;} p.vx*=Math.pow(.12,dt);p.vy*=Math.pow(.12,dt);p.x+=p.vx*dt;p.y+=p.vy*dt;p.x=Math.max(45,Math.min(330,p.x));p.y=Math.max(55,Math.min(H-55,p.y));
+      if(!p.done&&d<p.r+15){p.done=true;p.wake=2.2;p.vx+=((dx<0)?1:-1)*145;p.vy+=(dy>0?-1:1)*110;hint.textContent='Pad '+pads.filter(q=>q.done).length+' is awake! It scooted away 🪷';for(let i=0;i<10;i++)particles.push({x:p.x,y:p.y,vx:(Math.random()-.5)*90,vy:-Math.random()*65,life:1});}}
+    for(const r of ripples){r.r+=dt*36;r.a-=dt*.65;}ripples=ripples.filter(r=>r.a>0);
+    for(const q of particles){q.x+=q.vx*dt;q.y+=q.vy*dt;q.life-=dt;}particles=particles.filter(q=>q.life>0);
+  }
+  function draw(){ctx.clearRect(0,0,W,H);
+    // Soft pond rings and shoreline reeds
+    ctx.fillStyle='#8bd7ce';ctx.fillRect(0,0,W,H);
+    for(let i=0;i<7;i++){ctx.beginPath();ctx.ellipse(185,228,90+i*34,46+i*25,0,0,Math.PI*2);ctx.strokeStyle=`rgba(244,255,225,${.17-i*.016})`;ctx.lineWidth=2;ctx.stroke();}
+    // Waterfall lip
+    ctx.fillStyle='#559f9e';ctx.fillRect(356,0,44,H);ctx.fillStyle='#e4fff0';for(let y=18;y<H;y+=37){ctx.beginPath();ctx.arc(379,y,5,0,Math.PI*2);ctx.fill();}ctx.fillStyle='#327e86';ctx.fillRect(348,0,8,H);
+    for(let i=0;i<8;i++){const y=(i*67+20)%H;ctx.strokeStyle='#438d7d';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(4,y+14);ctx.quadraticCurveTo(12,y-10,18,y-20);ctx.stroke();}
+    // Lily pads
+    for(const p of pads){const bob=Math.sin(p.phase)*2;ctx.save();ctx.translate(p.x,p.y+bob);
+      if(p.wake>0){ctx.beginPath();ctx.arc(0,0,p.r+8+Math.sin(p.phase*5)*2,0,Math.PI*2);ctx.strokeStyle=`rgba(255,248,173,${p.wake/2.5})`;ctx.lineWidth=3;ctx.stroke();}
+      ctx.fillStyle=p.done?'#a9d85f':'#6baa62';ctx.beginPath();ctx.moveTo(0,0);ctx.arc(0,0,p.r,-.45,Math.PI*2-.45);ctx.closePath();ctx.fill();ctx.strokeStyle='#4b8c58';ctx.lineWidth=2;ctx.stroke();ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(p.r*.9,-p.r*.42);ctx.stroke();
+      if(p.done){ctx.fillStyle='#fff5be';ctx.beginPath();ctx.arc(-3,-4,5,0,Math.PI*2);ctx.fill();}ctx.restore();}
+    // Pointer tide rings
+    for(const r of ripples){ctx.beginPath();ctx.arc(r.x,r.y,r.r,0,Math.PI*2);ctx.strokeStyle=`rgba(255,255,233,${r.a})`;ctx.lineWidth=2;ctx.stroke();}
+    // paper boat
+    ctx.save();ctx.translate(boat.x,boat.y);ctx.rotate(boat.a);ctx.shadowColor='#397d7d55';ctx.shadowBlur=5;ctx.fillStyle='#fff8dc';ctx.strokeStyle='#d7b77d';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(17,0);ctx.lineTo(-13,-11);ctx.lineTo(-9,0);ctx.lineTo(-13,11);ctx.closePath();ctx.fill();ctx.stroke();ctx.shadowBlur=0;ctx.fillStyle='#f49a70';ctx.beginPath();ctx.moveTo(-8,0);ctx.lineTo(3,-8);ctx.lineTo(3,7);ctx.closePath();ctx.fill();ctx.restore();
+    for(const q of particles){ctx.globalAlpha=q.life;ctx.fillStyle='#fff4a9';ctx.beginPath();ctx.arc(q.x,q.y,3,0,Math.PI*2);ctx.fill();}ctx.globalAlpha=1;
+    if(!pointer&&elapsed<5){ctx.strokeStyle='#fffde0aa';ctx.lineWidth=2;ctx.beginPath();ctx.arc(88,270,12+Math.sin(elapsed*5)*4,0,Math.PI*2);ctx.stroke();}
+  }
+  reset();
+})();
+</script>
+</body>
+</html>

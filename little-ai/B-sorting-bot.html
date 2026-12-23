@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'"><script>const sessionMemory={getItem(k){return this[k]??null},setItem(k,v){this[k]=String(v)},removeItem(k){delete this[k]}}</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Feed the Sorting Bot</title>
+<style>
+:root{--bg:#fff7e6;--ink:#3b2c5a}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
+  font-family:"Comic Sans MS","Chalkboard SE","Marker Felt","Segoe Print",system-ui,sans-serif;
+  user-select:none;-webkit-user-select:none;overflow:hidden;touch-action:manipulation}
+button{font-family:inherit;color:inherit;cursor:pointer;border:none;background:none}
+.hidden{display:none!important}
+
+header{height:64px;display:flex;align-items:center;gap:10px;padding:0 12px;background:#ffe08a;box-shadow:0 3px 0 #f0c85a;position:relative;z-index:2}
+header h1{flex:1;margin:0;font-size:clamp(18px,3.4vw,28px);text-align:center}
+.icon-btn{width:48px;height:48px;border-radius:50%;background:#fff;font-size:24px;box-shadow:0 3px 0 #d9b44a;flex:none}
+.icon-btn:active{transform:translateY(2px);box-shadow:0 1px 0 #d9b44a}
+
+/* ---------- menu ---------- */
+#menu{height:calc(100% - 64px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:16px;overflow:auto}
+#menu .menu-robot{height:min(26vh,200px)}
+#cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px;width:min(900px,100%)}
+.card{background:#fff;border-radius:28px;padding:16px 10px;box-shadow:0 6px 0 #e9c46a;display:flex;flex-direction:column;align-items:center;gap:6px;transition:transform .15s}
+.card:hover{transform:translateY(-4px)}
+.card:active{transform:translateY(3px);box-shadow:0 2px 0 #e9c46a}
+.card-bins{font-size:48px;line-height:1}
+.card-title{font-size:22px;font-weight:bold}
+.card.sneaky{background:#f3e8ff;box-shadow:0 6px 0 #c4a1ff}
+
+/* ---------- game ---------- */
+#game{display:grid;grid-template-columns:1fr minmax(230px,1.25fr) 1fr;grid-template-rows:minmax(0,1fr) auto;gap:12px;padding:12px;height:calc(100% - 64px)}
+.bin{grid-row:1;border:7px dashed #ccc;border-radius:26px 26px 56px 56px;background:#fff;display:flex;flex-direction:column;align-items:center;padding:8px;min-height:0;position:relative;transition:transform .2s,box-shadow .2s;cursor:pointer}
+#bin0{grid-column:1}#bin1{grid-column:3}
+.bin-btn{display:flex;flex-direction:column;align-items:center;width:100%;border-radius:20px;padding:2px}
+.bin-head{display:block;font-size:clamp(40px,7vh,64px);line-height:1.1}
+.bin-name{display:block;font-size:22px;font-weight:bold}
+.bin-items{flex:1;width:100%;overflow:auto;display:flex;flex-wrap:wrap;align-content:flex-start;justify-content:center;gap:4px;padding-top:6px}
+.thumb-btn{padding:0;border-radius:14px;line-height:0;cursor:default}
+#game.teach .thumb-btn{cursor:pointer}
+#game.teach .thumb-btn:hover{background:rgba(0,0,0,.06)}
+.thumb{width:62px;height:62px}
+button:focus-visible{outline:5px solid #4dabf7;outline-offset:3px}
+.thumb.new{animation:popin .5s ease-out}
+.bin.hover{transform:scale(1.05);box-shadow:0 0 0 7px #ffd43b}
+.bin.guess{box-shadow:0 0 0 9px #ffd43b,0 0 40px #ffd43b;animation:wiggle .7s ease-in-out infinite}
+.bin.guess::after{content:"👇";position:absolute;top:-34px;left:50%;font-size:40px;transform:translateX(-50%);animation:bounce .6s infinite alternate}
+
+#center{grid-column:2;grid-row:1;display:flex;flex-direction:column;align-items:center;min-height:0;position:relative}
+#speech{background:#fff;border-radius:22px;padding:10px 16px;font-size:clamp(16px,2.4vh,21px);box-shadow:0 3px 0 #e6d6b0;position:relative;min-height:54px;width:100%;text-align:center;line-height:1.3}
+#speech::after{content:"";position:absolute;bottom:-16px;left:50%;margin-left:-12px;border-left:12px solid transparent;border-right:12px solid transparent;border-top:16px solid #fff}
+#robotBox{flex:1;min-height:0;width:100%;display:flex;justify-content:center;align-items:flex-end;padding-top:18px;cursor:pointer}
+#robotBox svg{height:100%;max-height:300px;width:auto;max-width:100%;overflow:visible}
+
+#thought{position:absolute;top:84px;right:0;width:150px;max-width:48%;background:#fff;border-radius:34px;padding:8px 8px 10px;text-align:center;box-shadow:0 4px 14px rgba(0,0,0,.15);z-index:5;animation:popin .4s ease-out}
+#thought::before,#thought::after{content:"";position:absolute;background:#fff;border-radius:50%;box-shadow:0 2px 6px rgba(0,0,0,.12)}
+#thought::before{width:22px;height:22px;left:4px;bottom:-16px}
+#thought::after{width:12px;height:12px;left:-10px;bottom:-30px}
+#thought .t-title{font-size:16px}
+#thought svg{width:min(86px,100%);height:auto;aspect-ratio:1}
+/* while the thought bubble is up, Bo steps left so the bubble never covers Bo or the right box */
+#center.has-thought #robotBox{justify-content:flex-start}
+#center.has-thought #robotBox svg{max-width:52%}
+.chips{display:flex;justify-content:center;gap:4px;flex-wrap:wrap}
+.chip{font-size:15px;border-radius:12px;padding:1px 5px;background:#eee}
+.chip.same{background:#d3f9d8}.chip.diff{background:#ffe3e3}
+.t-bin{font-size:26px;line-height:1}
+.t-look{font-size:12px;opacity:.7}
+
+#bottom{grid-column:1/4;grid-row:2;background:#ffe9b3;border-radius:26px;padding:10px;display:flex;align-items:center;justify-content:center;min-height:132px}
+.wrap{display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap;width:100%}
+#tray{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.titem{width:clamp(76px,11vh,104px);height:clamp(76px,11vh,104px);background:#fff;border-radius:22px;box-shadow:0 5px 0 #e0c080;touch-action:none;padding:4px;transition:transform .15s}
+.titem svg{width:100%;height:100%;pointer-events:none}
+.titem.selected{outline:6px solid #4dabf7;transform:translateY(-10px)}
+.titem.lifted{opacity:.25}
+.ghost{position:fixed;width:118px;height:118px;pointer-events:none;z-index:50;transform:translate(-50%,-50%) rotate(-8deg);filter:drop-shadow(0 8px 8px rgba(0,0,0,.25))}
+.big-btn{font-size:clamp(20px,3vh,28px);font-weight:bold;padding:14px 24px;border-radius:40px;background:#51cf66;color:#fff;box-shadow:0 6px 0 #2f9e44}
+.big-btn:active{transform:translateY(4px);box-shadow:0 2px 0 #2f9e44}
+.big-btn:disabled{background:#ced4da;box-shadow:0 6px 0 #adb5bd;cursor:default}
+.big-btn.blue{background:#4dabf7;box-shadow:0 6px 0 #1c7ed6}
+.big-btn.orange{background:#ff922b;box-shadow:0 6px 0 #e8590c}
+.pulse{animation:pulse 1s ease-in-out infinite}
+#mystery{width:clamp(100px,15vh,140px);height:clamp(100px,15vh,140px);background:#fff;border-radius:26px;box-shadow:0 5px 0 #e0c080;padding:6px;position:relative}
+#mystery svg{width:100%;height:100%}
+#mystery.pop{animation:popin .5s ease-out}
+#mystery:empty::before{content:"❓";font-size:60px;display:flex;align-items:center;justify-content:center;height:100%;opacity:.4}
+#judge{display:flex;gap:14px}
+#doneStars{font-size:44px;letter-spacing:4px}
+
+/* robot moods */
+.m{display:none}
+.m-happy{display:inline}
+#robotBox.sad .m-happy,#robotBox.think .m-happy{display:none}
+#robotBox.sad .m-sad{display:inline}
+#robotBox.think .m-think{display:inline}
+.bob{animation:bob 2.4s ease-in-out infinite}
+#robotBox.think .eyes{animation:look 1s ease-in-out infinite}
+#robotBox.think .antenna{animation:blink .4s steps(2) infinite}
+#robotBox.jump svg{animation:jump .5s ease-out}
+#robotBox.sad .eyes{transform:translateY(4px)}
+.arm-r{transform-box:fill-box;transform-origin:0% 0%}
+#robotBox.jump .arm-r,.menu-robot .arm-r{animation:wave .5s ease-in-out 2}
+
+@keyframes bob{50%{transform:translateY(-6px)}}
+@keyframes look{0%,100%{transform:translateX(-6px)}50%{transform:translateX(6px) translateY(-4px)}}
+@keyframes blink{50%{fill:#ffd43b}}
+@keyframes jump{30%{transform:translateY(-22px) scale(1.04)}60%{transform:translateY(0)}}
+@keyframes wave{50%{transform:rotate(-35deg)}}
+@keyframes popin{0%{transform:scale(.3);opacity:0}70%{transform:scale(1.12)}100%{transform:scale(1);opacity:1}}
+@keyframes wiggle{0%,100%{transform:rotate(0)}25%{transform:rotate(-2deg)}75%{transform:rotate(2deg)}}
+@keyframes bounce{to{transform:translate(-50%,-10px)}}
+@keyframes pulse{50%{transform:scale(1.08)}}
+
+/* overlays */
+.overlay{position:fixed;inset:0;background:rgba(59,44,90,.55);display:flex;align-items:center;justify-content:center;z-index:100;padding:16px}
+.panel{background:#fff;border-radius:28px;padding:22px 26px;max-width:640px;max-height:90vh;overflow:auto;font-family:system-ui,sans-serif;line-height:1.5;font-size:16px}
+.panel h2{margin-top:0;font-family:"Comic Sans MS","Chalkboard SE",system-ui,sans-serif}
+#start .panel{text-align:center;font-family:inherit}
+#start .big-btn{font-size:34px;padding:18px 40px}
+
+@media (max-width:640px){
+  #game{grid-template-columns:1fr 1fr;grid-template-rows:auto minmax(0,1fr) auto}
+  #center{grid-column:1/3;grid-row:1}
+  #robotBox{height:150px;flex:none}
+  #bin0,#bin1{grid-row:2}#bin0{grid-column:1}#bin1{grid-column:2}
+  #bottom{grid-column:1/3;grid-row:3}
+  #thought{right:0;top:56px}
+  #thought svg{width:min(60px,100%)}
+}
+</style>
+</head>
+<body>
+<header>
+  <button class="icon-btn" id="homeBtn" title="Home" aria-label="Home">🏠</button>
+  <h1>Feed the Sorting Bot</h1>
+  <button class="icon-btn" id="soundBtn" title="Sound on/off" aria-label="Sound on or off">🔊</button>
+  <button class="icon-btn" id="grownBtn" title="For grown-ups" aria-label="Note for grown-ups">👪</button>
+</header>
+
+<section id="menu">
+  <div class="menu-robot" id="menuRobotHolder"></div>
+  <div id="cards"></div>
+</section>
+
+<section id="game" class="hidden">
+  <div class="bin" id="bin0" data-bin="0"><button class="bin-btn"><span class="bin-head"></span><span class="bin-name"></span></button><div class="bin-items"></div></div>
+  <div id="center">
+    <div id="speech"></div>
+    <div id="robotBox" title="Tap me to hear again"></div>
+    <div id="thought" class="hidden"></div>
+  </div>
+  <div class="bin" id="bin1" data-bin="1"><button class="bin-btn"><span class="bin-head"></span><span class="bin-name"></span></button><div class="bin-items"></div></div>
+  <div id="bottom">
+    <div class="wrap" id="teachWrap">
+      <div id="tray"></div>
+      <button class="big-btn" id="testBtn">🤖 Test Time!</button>
+    </div>
+    <div class="wrap hidden" id="testWrap">
+      <div id="mystery"></div>
+      <div id="judge" class="hidden">
+        <button class="big-btn" id="yesBtn">👍 Right!</button>
+        <button class="big-btn orange" id="noBtn">👎 Oops!</button>
+      </div>
+    </div>
+    <div class="wrap hidden" id="doneWrap">
+      <div id="doneStars"></div>
+      <button class="big-btn blue" id="againBtn">🔁 Again</button>
+      <button class="big-btn" id="moreBtn">🎮 More games</button>
+    </div>
+  </div>
+</section>
+
+<div class="overlay" id="start">
+  <div class="panel">
+    <div id="startRobotHolder" style="height:180px"></div>
+    <h2>Feed the Sorting Bot</h2>
+    <button class="big-btn" id="playBtn">▶ Play</button>
+  </div>
+</div>
+
+<div class="overlay hidden" id="grown">
+  <div class="panel">
+    <h2>👪 A note for grown-ups</h2>
+    <p><b>What your child is doing:</b> teaching a robot by example. Each object they drop in a box becomes a <i>training example</i>. On <b>Test Time</b> the robot sees objects it has never been shown and guesses which box they go in.</p>
+    <p><b>The AI is real (and tiny).</b> The robot only "sees" three traits of each object: <b>colour 🎨, shape 🔷 (round / long / pointy) and size 📏</b>. It does <i>not</i> know what an apple or a frog is. To guess, it finds the remembered example that looks most similar (a <i>nearest-neighbour</i> classifier) and copies its box. The thought bubble shows exactly which memory it used, and which traits matched (✓) or didn't (✗). It also weighs each trait by how well it separated the two boxes in your child's examples (the little "I look at" line).</p>
+    <p><b>Mistakes are the point.</b> When your child taps 👎, the robot stores the corrected example and does better next time. Try <b>Trick the Robot!</b>: the robot only gets green animals and yellow food to learn from, so it decides "green = animal" and gets silly. That is how real AI picks up bias from unbalanced data. In <b>Your Own Rule</b>, try feeding it only one box and see what happens.</p>
+    <p><b>Things to talk about:</b> "How did the robot know?" · "Why did it get that wrong?" · "What could we show it so it learns better?" · "Is the robot smart, or did <i>we</i> teach it?"</p>
+    <p style="font-size:13px;opacity:.7">Works offline. Nothing is sent anywhere. The voice uses your device's built-in speech, and the sounds are generated in the browser.</p>
+    <button class="big-btn blue" id="closeGrown">OK!</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $=s=>document.querySelector(s);
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+
+/* ================= ART ================= */
+const ROBOT_SVG=`<svg id="ROBOTID" viewBox="0 0 200 230" aria-label="Bo the robot"><g class="bob">
+ <line x1="100" y1="30" x2="100" y2="12" stroke="#6c757d" stroke-width="5"/>
+ <circle class="antenna" cx="100" cy="10" r="9" fill="#ff6b6b"/>
+ <path class="arm-l" d="M60 140 Q32 150 30 176" stroke="#3b5bdb" stroke-width="9" fill="none" stroke-linecap="round"/>
+ <path class="arm-r" d="M140 140 Q168 150 170 176" stroke="#3b5bdb" stroke-width="9" fill="none" stroke-linecap="round"/>
+ <rect x="70" y="192" width="22" height="24" rx="7" fill="#495057"/><rect x="108" y="192" width="22" height="24" rx="7" fill="#495057"/>
+ <rect x="58" y="124" width="84" height="74" rx="20" fill="#74c0fc" stroke="#3b5bdb" stroke-width="5"/>
+ <rect x="78" y="140" width="44" height="32" rx="9" fill="#fff"/>
+ <path d="M100 166 C86 156 86 146 94 146 C98 146 100 150 100 152 C100 150 102 146 106 146 C114 146 114 156 100 166Z" fill="#ff6b6b"/>
+ <rect x="40" y="28" width="120" height="92" rx="28" fill="#74c0fc" stroke="#3b5bdb" stroke-width="5"/>
+ <rect x="30" y="60" width="12" height="28" rx="5" fill="#3b5bdb"/><rect x="158" y="60" width="12" height="28" rx="5" fill="#3b5bdb"/>
+ <rect x="54" y="42" width="92" height="64" rx="20" fill="#e7f5ff"/>
+ <g class="eyes"><circle cx="80" cy="68" r="10" fill="#212529"/><circle cx="120" cy="68" r="10" fill="#212529"/><circle cx="83.5" cy="64.5" r="3.5" fill="#fff"/><circle cx="123.5" cy="64.5" r="3.5" fill="#fff"/></g>
+ <circle cx="66" cy="88" r="6" fill="#ffa8a8" opacity=".8"/><circle cx="134" cy="88" r="6" fill="#ffa8a8" opacity=".8"/>
+ <path class="m m-happy" d="M84 86 Q100 102 116 86" stroke="#212529" stroke-width="5" fill="none" stroke-linecap="round"/>
+ <path class="m m-sad" d="M86 96 Q100 84 114 96" stroke="#212529" stroke-width="5" fill="none" stroke-linecap="round"/>
+ <ellipse class="m m-think" cx="106" cy="92" rx="7" ry="5" fill="#212529"/>
+</g></svg>`;
+
+// c: colour 0 red,1 yellow,2 green,3 blue | s: shape 0 round,1 long,2 pointy | z: size 0 small,1 middle,2 big
+const ITEMS={
+ apple:{name:'apple',c:0,s:0,z:1,art:`<circle cx="50" cy="58" r="32" fill="#e53935"/><path d="M50 28 Q52 16 60 10" stroke="#6d4c41" stroke-width="5" fill="none" stroke-linecap="round"/><ellipse cx="64" cy="22" rx="11" ry="5" fill="#43a047" transform="rotate(-25 64 22)"/><ellipse cx="38" cy="46" rx="6" ry="10" fill="#fff" opacity=".35"/>`},
+ strawberry:{name:'strawberry',c:0,s:2,z:0,art:`<path d="M18 36 Q50 22 82 36 Q80 72 50 94 Q20 72 18 36Z" fill="#e53935"/><path d="M28 34 L36 18 L44 30 L50 14 L56 30 L64 18 L72 34 Q50 42 28 34Z" fill="#43a047"/><g fill="#ffe082"><ellipse cx="36" cy="50" rx="2" ry="3"/><ellipse cx="50" cy="48" rx="2" ry="3"/><ellipse cx="64" cy="50" rx="2" ry="3"/><ellipse cx="42" cy="64" rx="2" ry="3"/><ellipse cx="58" cy="64" rx="2" ry="3"/><ellipse cx="50" cy="78" rx="2" ry="3"/></g>`},
+ ladybug:{name:'ladybug',c:0,s:0,z:0,art:`<circle cx="50" cy="58" r="32" fill="#e53935"/><circle cx="50" cy="28" r="14" fill="#263238"/><line x1="50" y1="34" x2="50" y2="90" stroke="#263238" stroke-width="3"/><g fill="#263238"><circle cx="35" cy="50" r="6"/><circle cx="65" cy="50" r="6"/><circle cx="34" cy="72" r="5"/><circle cx="66" cy="72" r="5"/></g><circle cx="44" cy="25" r="3.5" fill="#fff"/><circle cx="56" cy="25" r="3.5" fill="#fff"/>`},
+ ball:{name:'ball',c:0,s:0,z:2,art:`<circle cx="50" cy="50" r="40" fill="#e53935"/><path d="M12 42 Q50 64 88 42" stroke="#fff" stroke-width="8" fill="none"/><circle cx="34" cy="28" r="7" fill="#fff" opacity=".4"/>`},
+ banana:{name:'banana',c:1,s:1,z:1,art:`<path d="M14 34 Q46 98 90 30 Q86 24 80 28 Q50 72 24 30 Q18 26 14 34Z" fill="#fdd835" stroke="#c8a600" stroke-width="2"/><path d="M82 28 L88 18" stroke="#6d4c41" stroke-width="5" stroke-linecap="round"/>`},
+ lemon:{name:'lemon',c:1,s:0,z:0,art:`<ellipse cx="50" cy="52" rx="34" ry="26" fill="#fdd835"/><circle cx="15" cy="52" r="5" fill="#fdd835"/><circle cx="85" cy="52" r="5" fill="#fdd835"/><ellipse cx="40" cy="42" rx="10" ry="5" fill="#fff" opacity=".4"/>`},
+ duck:{name:'duck',c:1,s:0,z:1,art:`<ellipse cx="54" cy="64" rx="34" ry="22" fill="#fdd835"/><circle cx="34" cy="36" r="18" fill="#fdd835"/><path d="M18 33 L4 40 L18 45Z" fill="#fb8c00"/><circle cx="30" cy="32" r="3.5" fill="#263238"/><path d="M50 60 Q62 50 76 62" stroke="#e0b800" stroke-width="4" fill="none" stroke-linecap="round"/>`},
+ star:{name:'star toy',c:1,s:2,z:1,art:`<polygon points="50,10 60,38.2 89.9,39 66.2,57.3 74.7,86 50,69 25.3,86 33.8,57.3 10.1,39 40,38.2" fill="#fdd835" stroke="#e0a800" stroke-width="3" stroke-linejoin="round"/><circle cx="43" cy="50" r="3" fill="#263238"/><circle cx="57" cy="50" r="3" fill="#263238"/><path d="M44 58 Q50 63 56 58" stroke="#263238" stroke-width="2.5" fill="none" stroke-linecap="round"/>`},
+ frog:{name:'frog',c:2,s:0,z:1,art:`<ellipse cx="50" cy="62" rx="38" ry="28" fill="#66bb6a"/><circle cx="32" cy="36" r="13" fill="#66bb6a"/><circle cx="68" cy="36" r="13" fill="#66bb6a"/><circle cx="32" cy="35" r="7" fill="#fff"/><circle cx="68" cy="35" r="7" fill="#fff"/><circle cx="33" cy="36" r="3.5" fill="#263238"/><circle cx="67" cy="36" r="3.5" fill="#263238"/><path d="M30 64 Q50 80 70 64" stroke="#2e7d32" stroke-width="4" fill="none" stroke-linecap="round"/>`},
+ pear:{name:'pear',c:2,s:0,z:1,art:`<circle cx="50" cy="66" r="28" fill="#9ccc65"/><circle cx="50" cy="38" r="17" fill="#9ccc65"/><path d="M50 22 Q50 12 56 8" stroke="#6d4c41" stroke-width="4" fill="none" stroke-linecap="round"/><ellipse cx="40" cy="62" rx="5" ry="9" fill="#fff" opacity=".35"/>`},
+ cucumber:{name:'cucumber',c:2,s:1,z:1,art:`<g transform="rotate(-20 50 50)"><rect x="8" y="36" width="84" height="28" rx="14" fill="#43a047"/><g fill="#a5d6a7"><circle cx="28" cy="46" r="2.2"/><circle cx="44" cy="55" r="2.2"/><circle cx="60" cy="45" r="2.2"/><circle cx="75" cy="54" r="2.2"/></g></g>`},
+ snake:{name:'snake',c:2,s:1,z:2,art:`<path d="M8 72 Q24 40 40 66 T72 60" stroke="#43a047" stroke-width="14" fill="none" stroke-linecap="round"/><path d="M72 60 Q80 52 84 42" stroke="#43a047" stroke-width="14" fill="none" stroke-linecap="round"/><circle cx="85" cy="38" r="11" fill="#43a047"/><circle cx="81" cy="34" r="2.8" fill="#fff"/><circle cx="89" cy="34" r="2.8" fill="#fff"/><path d="M93 43 L99 44 M93 43 L97 49" stroke="#e53935" stroke-width="2" stroke-linecap="round"/>`},
+ fish:{name:'fish',c:3,s:1,z:1,art:`<ellipse cx="44" cy="50" rx="32" ry="20" fill="#42a5f5"/><path d="M72 50 L94 32 L94 68Z" fill="#1e88e5"/><circle cx="28" cy="45" r="4.5" fill="#fff"/><circle cx="27" cy="45" r="2.2" fill="#263238"/><path d="M42 38 Q50 50 42 62" stroke="#1e88e5" stroke-width="3" fill="none"/>`},
+ whale:{name:'whale',c:3,s:0,z:2,art:`<path d="M78 58 L96 40 L92 64Z" fill="#1e88e5"/><path d="M8 60 Q8 28 46 28 Q80 28 80 56 Q80 80 46 80 Q8 80 8 60Z" fill="#1e88e5"/><path d="M14 64 Q44 76 76 62 Q60 80 40 78 Q20 76 14 64Z" fill="#bbdefb"/><circle cx="28" cy="50" r="4" fill="#263238"/><path d="M44 26 Q40 14 34 12 M44 26 Q48 14 54 12 M44 26 L44 10" stroke="#90caf9" stroke-width="3" fill="none" stroke-linecap="round"/>`},
+ blueberry:{name:'blueberry',c:3,s:0,z:0,art:`<circle cx="50" cy="54" r="30" fill="#3f51b5"/><path d="M42 30 L50 38 L58 30 L54 26 L50 30 L46 26Z" fill="#1a237e"/><ellipse cx="40" cy="46" rx="6" ry="9" fill="#fff" opacity=".3"/>`},
+ car:{name:'toy car',c:3,s:1,z:2,art:`<path d="M6 62 L6 48 Q8 42 18 42 L28 42 L38 26 L66 26 L78 42 L88 42 Q94 44 94 52 L94 62Z" fill="#1e88e5"/><path d="M42 30 L52 30 L52 42 L34 42Z" fill="#bbdefb"/><path d="M56 30 L64 30 L72 42 L56 42Z" fill="#bbdefb"/><circle cx="26" cy="64" r="11" fill="#263238"/><circle cx="74" cy="64" r="11" fill="#263238"/><circle cx="26" cy="64" r="4" fill="#ccc"/><circle cx="74" cy="64" r="4" fill="#ccc"/>`}
+};
+function itemSVG(id,cls){
+  const it=ITEMS[id];const sc=[.72,.86,1][it.z];
+  return `<svg class="${cls||'art'}" viewBox="0 0 100 100" aria-label="${it.name}"><g transform="translate(50 50) scale(${sc}) translate(-50 -50)">${it.art}</g></svg>`;
+}
+
+/* ================= ROUNDS ================= */
+const ROUNDS=[
+ {title:'Red or Yellow?',
+  bins:[{icon:'🔴',label:'Red',name:'red box',color:'#ff6b6b',bg:'#fff0f0'},{icon:'🟡',label:'Yellow',name:'yellow box',color:'#fcc419',bg:'#fffbe6'}],
+  intro:'Red things go in the red box. Yellow things go in the yellow box. Drag them in, and teach me!',
+  teach:['apple','banana','ladybug','duck'], test:['strawberry','lemon','ball','star']},
+ {title:'Big or Small?',
+  bins:[{icon:'🐘',label:'Big',name:'big box',color:'#845ef7',bg:'#f3f0ff'},{icon:'🐭',label:'Small',name:'small box',color:'#20c997',bg:'#e6fcf5'}],
+  intro:'Big things go in the elephant box. Small things go in the mouse box. Teach me!',
+  teach:['whale','blueberry','car','ladybug'], test:['ball','lemon','snake','strawberry']},
+ {title:'Trick the Robot!',sneaky:true,
+  bins:[{icon:'🐾',label:'Animals',word:'animal',name:'animal box',color:'#f76707',bg:'#fff4e6'},{icon:'🍴',label:'Food',word:'food',name:'food box',color:'#1c7ed6',bg:'#e7f5ff'}],
+  intro:'Animals go in the paw box. Food goes in the fork box. Psst! I only get green animals and yellow food to learn from. Let us see what happens!',
+  /* outro is built by trickRecap() from what the child really put in each box */
+  teach:['frog','snake','banana','lemon'], test:['pear','duck','cucumber','ladybug','fish','apple']},
+ {title:'Your Own Rule!',
+  bins:[{icon:'❤️',label:'Heart',name:'heart box',color:'#e64980',bg:'#fff0f6'},{icon:'⭐',label:'Star',name:'star box',color:'#fab005',bg:'#fff9db'}],
+  intro:'You make the rule! Put things in the heart box or the star box, any way you like. I will try to work out your rule.',
+  outro:'Try a sneaky trick next time: feed me only one box, and see what I do!',
+  teach:['apple','banana','frog','whale','ladybug','star','cucumber','car'],
+  test:['strawberry','lemon','duck','pear','snake','fish','blueberry','ball']}
+];
+
+/* ================= SOUND & VOICE ================= */
+let soundOn=true, ac=null, voice=null, lastLine='';
+function audio(){
+  if(!ac){try{ac=new (window.AudioContext||window.webkitAudioContext)()}catch(e){ac=null}}
+  if(ac&&ac.state==='suspended')ac.resume();
+  return ac;
+}
+function tone(f,t0,dur,type,vol,f2){
+  if(!soundOn)return;const a=audio();if(!a)return;
+  const o=a.createOscillator(),g=a.createGain();o.type=type||'sine';
+  const t=a.currentTime+t0;o.frequency.setValueAtTime(f,t);
+  if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+dur);
+  g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(vol||.15,t+.02);g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+  o.connect(g);g.connect(a.destination);o.start(t);o.stop(t+dur+.05);
+}
+const sfx={
+  pop:()=>tone(500,0,.12,'sine',.2,900),
+  select:()=>tone(760,0,.08,'sine',.12),
+  chomp:()=>{tone(320,0,.09,'square',.07,140);tone(320,.13,.09,'square',.07,140);tone(320,.26,.09,'square',.07,140)},
+  think:()=>{for(let i=0;i<4;i++)tone(600+i*90,i*.2,.12,'triangle',.08)},
+  yay:()=>[523,659,784,1047].forEach((f,i)=>tone(f,i*.1,.28,'triangle',.15)),
+  oops:()=>tone(420,0,.45,'sawtooth',.06,170),
+  boop:()=>tone(220,0,.15,'sine',.12)
+};
+function pickVoice(){
+  if(!('speechSynthesis' in window))return;
+  const vs=speechSynthesis.getVoices();
+  voice=vs.find(v=>/^en/i.test(v.lang)&&/Samantha|Karen|Google US|Zira|Female|Moira|Tessa/i.test(v.name))||vs.find(v=>/^en/i.test(v.lang))||null;
+}
+if('speechSynthesis' in window){pickVoice();speechSynthesis.onvoiceschanged=pickVoice;}
+/* say(text, then, minMs): show + speak a line. If `then` is given, it runs once Bo has
+   FINISHED talking (utterance onend), never mid-sentence. When muted / no speech, a
+   timer based on the line's length stands in. minMs = shortest time before `then`.
+   Repeating a line (tap Bo) keeps the pending `then`, so the game still moves on after. */
+let utt=null,pending=null,fallbackT=0,sayStart=0;
+function lineDone(){
+  clearTimeout(fallbackT);
+  const p=pending;if(!p)return;pending=null;
+  const wait=Math.max(450,sayStart+p.min-Date.now());
+  setTimeout(()=>{if(p.g===gen)p.fn()},wait);
+}
+function say(text,then,minMs){
+  lastLine=text;$('#speech').textContent=text;
+  if(then)pending={fn:then,g:gen,min:minMs||0};
+  sayStart=Date.now();clearTimeout(fallbackT);
+  const est=1200+text.split(/\s+/).length*380;
+  utt=null;                                   // so the cancelled line's end event is ignored
+  if(!soundOn||!('speechSynthesis' in window)){if(pending)fallbackT=setTimeout(lineDone,est);return}
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(text);if(voice)u.voice=voice;u.rate=.92;u.pitch=1.45;
+  u.onend=u.onerror=()=>{if(utt===u)lineDone()};
+  utt=u;
+  if(pending)fallbackT=setTimeout(lineDone,est*1.6+2500);   // safety net if the browser never reports the end
+  setTimeout(()=>{if(utt===u)speechSynthesis.speak(u)},60);
+}
+
+/* ================= STATE ================= */
+let S=null, gen=0;
+function mood(m){
+  const r=$('#robotBox');r.classList.remove('happy','sad','think','jump');
+  if(m)r.classList.add(m);
+  if(m==='happy'){void r.offsetWidth;r.classList.add('jump')}
+}
+
+/* ================= THE CLASSIFIER =================
+   Each object is described ONLY by colour, shape and size.
+   1) learn a weight per trait: how differently the two boxes look on that trait
+   2) nearest neighbour: find the remembered example with the smallest weighted difference */
+const TRAITS=[{f:'c',icon:'🎨',word:'colour'},{f:'s',icon:'🔷',word:'shape'},{f:'z',icon:'📏',word:'size'}];
+function tdist(a,b,f){return f==='z'?Math.abs(a.z-b.z)/2:(a[f]!==b[f]?1:0)}
+function weights(ex){
+  const w={};
+  for(const {f} of TRAITS){
+    let bs=0,bn=0,ws=0,wn=0;
+    for(let i=0;i<ex.length;i++)for(let j=i+1;j<ex.length;j++){
+      const d=tdist(ITEMS[ex[i].id],ITEMS[ex[j].id],f);
+      if(ex[i].bin===ex[j].bin){ws+=d;wn++}else{bs+=d;bn++}
+    }
+    if(!bn){w[f]=1;continue}
+    w[f]=0.1+Math.max(0,bs/bn-(wn?ws/wn:0));
+  }
+  return w;
+}
+function classify(id){
+  const it=ITEMS[id],w=weights(S.examples);
+  let best=null,bd=Infinity;
+  for(const e of S.examples){
+    const o=ITEMS[e.id];
+    const d=w.c*tdist(it,o,'c')+w.s*tdist(it,o,'s')+w.z*tdist(it,o,'z');
+    if(d<=bd){bd=d;best=e}           // ties: the most recent memory wins
+  }
+  const onlyOne=new Set(S.examples.map(e=>e.bin)).size<2;
+  const sorted=TRAITS.slice().sort((a,b)=>w[b.f]-w[a.f]);
+  // only claim a favourite trait when one really stands out
+  const top=(!onlyOne&&w[sorted[0].f]-w[sorted[1].f]>0.05)?sorted[0]:null;
+  return {ex:best,bin:best.bin,w,top,onlyOne};
+}
+
+/* ================= UI ================= */
+function show(id){['#menu','#game'].forEach(s=>$(s).classList.toggle('hidden',s!==id))}
+function buildMenu(){
+  $('#cards').innerHTML=ROUNDS.map((r,i)=>`<button class="card${r.sneaky?' sneaky':''}" data-r="${i}"><div class="card-bins">${r.bins[0].icon} ${r.bins[1].icon}</div><div class="card-title">${r.title}</div></button>`).join('');
+}
+function showMenu(){
+  gen++;S=null;show('#menu');
+  $('#menuRobotHolder').innerHTML=ROBOT_SVG.replace('ROBOTID','menuRobot');
+  $('#menuRobotHolder').querySelector('svg').style.height='100%';
+  sayMenu();
+}
+function sayMenu(){say("Hi! I'm Bo, the Sorting Bot! I don't know anything yet. You can teach me! Pick a game.")}
+
+function startRound(i){
+  gen++;const r=ROUNDS[i];
+  S={ri:i,round:r,phase:'teach',examples:[],taught:[],nextK:0,tray:r.teach.slice(),testQ:[],cur:null,res:null,right:0,total:0,selected:null,marks:[]};
+  show('#game');
+  $('#robotBox').innerHTML=ROBOT_SVG.replace('ROBOTID','robot');
+  [0,1].forEach(b=>{
+    const el=$('#bin'+b),bn=r.bins[b];
+    el.querySelector('.bin-head').textContent=bn.icon;
+    el.querySelector('.bin-name').textContent=bn.label;
+    el.querySelector('.bin-btn').setAttribute('aria-label','Put it in the '+bn.name);
+    el.querySelector('.bin-items').innerHTML='';
+    el.style.borderColor=bn.color;el.style.background=bn.bg;el.classList.remove('guess','hover');
+  });
+  hideThought();$('#mystery').innerHTML='';
+  renderBottom();renderTray();mood('happy');sfx.pop();say(r.intro);
+}
+function hideThought(){$('#thought').classList.add('hidden');$('#center').classList.remove('has-thought')}
+function renderBottom(){
+  $('#game').classList.toggle('teach',S.phase==='teach');
+  $('#teachWrap').classList.toggle('hidden',S.phase!=='teach');
+  $('#testWrap').classList.toggle('hidden',S.phase!=='test');
+  $('#doneWrap').classList.toggle('hidden',S.phase!=='done');
+}
+function renderTray(){
+  $('#tray').innerHTML=S.tray.map(id=>`<button class="titem${S.selected===id?' selected':''}" data-id="${id}" aria-label="${ITEMS[id].name}">${itemSVG(id)}</button>`).join('');
+  $('#testBtn').disabled=S.examples.length===0;
+  $('#testBtn').classList.toggle('pulse',S.tray.length===0&&S.examples.length>0);
+}
+function addThumb(bin,id,k){
+  const box=$('#bin'+bin+' .bin-items');
+  const b=document.createElement('button');
+  b.className='thumb-btn';b.dataset.k=k;b.setAttribute('aria-label',ITEMS[id].name);
+  b.innerHTML=itemSVG(id,'thumb new');
+  box.appendChild(b);box.scrollTop=box.scrollHeight;
+  return b;
+}
+
+/* ---- teaching ---- */
+const YUM=['Yum!','Got it!','Crunch crunch!','Ooh, thank you!','Munch munch!'];
+function selectItem(id){
+  if(S.phase!=='teach')return;
+  S.selected=S.selected===id?null:id;renderTray();sfx.select();
+  if(S.selected)say(`The ${ITEMS[id].name}! Now tap a box.`);
+}
+function placeItem(id,bin){
+  if(!S||S.phase!=='teach'||!S.tray.includes(id))return;
+  S.tray=S.tray.filter(x=>x!==id);S.selected=null;
+  const k=S.nextK++;
+  S.examples.push({id,bin,k});addThumb(bin,id,k);renderTray();
+  sfx.chomp();mood('happy');
+  const line=`${pick(YUM)} The ${ITEMS[id].name} goes in the ${S.round.bins[bin].name}.`;
+  const first=S.examples.length===1&&S.tray.length>0;
+  if(S.tray.length===0)say(line+' That is all! Now tap Test Time, and I will try by myself!');
+  else if(first)say(line+' I will remember! If you made a mistake, tap it in the box to take it back.');
+  else say(line+' I will remember!');
+}
+/* undo while teaching: tap a remembered thing in a box to put it back in the tray */
+function takeBack(k,el){
+  if(!S||S.phase!=='teach')return;
+  const ex=S.examples.find(e=>e.k===k);if(!ex)return;
+  S.examples=S.examples.filter(e=>e!==ex);
+  S.tray.push(ex.id);S.selected=null;el.remove();renderTray();
+  sfx.boop();mood('');
+  say(`Okay! I forgot the ${ITEMS[ex.id].name}. Put it where it goes!`);
+}
+
+/* ---- drag & tap ---- */
+let drag=null;
+function binAt(x,y){
+  const el=document.elementFromPoint(x,y);const b=el&&el.closest('.bin');
+  return b?+b.dataset.bin:null;
+}
+function clearHover(){document.querySelectorAll('.bin.hover').forEach(b=>b.classList.remove('hover'))}
+$('#tray').addEventListener('pointerdown',e=>{
+  const b=e.target.closest('.titem');if(!b||!S||S.phase!=='teach')return;
+  e.preventDefault();audio();
+  drag={id:b.dataset.id,el:b,x0:e.clientX,y0:e.clientY,ghost:null,pid:e.pointerId};
+});
+window.addEventListener('pointermove',e=>{
+  if(!drag||e.pointerId!==drag.pid)return;
+  if(!drag.ghost&&Math.hypot(e.clientX-drag.x0,e.clientY-drag.y0)>10){
+    drag.ghost=document.createElement('div');drag.ghost.className='ghost';drag.ghost.innerHTML=itemSVG(drag.id);
+    document.body.appendChild(drag.ghost);drag.el.classList.add('lifted');sfx.select();
+  }
+  if(drag.ghost){
+    drag.ghost.style.left=e.clientX+'px';drag.ghost.style.top=e.clientY+'px';
+    clearHover();const bin=binAt(e.clientX,e.clientY);if(bin!==null)$('#bin'+bin).classList.add('hover');
+  }
+});
+function endDrag(e,cancel){
+  if(!drag||e.pointerId!==drag.pid)return;
+  const d=drag;drag=null;clearHover();
+  if(d.ghost){
+    d.ghost.remove();d.el.classList.remove('lifted');
+    const bin=cancel?null:binAt(e.clientX,e.clientY);
+    if(bin!==null)placeItem(d.id,bin);else sfx.boop();
+  }else if(!cancel)selectItem(d.id);
+}
+window.addEventListener('pointerup',e=>endDrag(e,false));
+window.addEventListener('pointercancel',e=>endDrag(e,true));
+// keyboard (Enter/Space) and assistive-tech activation of tray buttons: click with detail 0.
+// Pointer taps are already handled by pointerup above, so their clicks (detail>=1) are ignored.
+$('#tray').addEventListener('click',e=>{
+  if(e.detail!==0)return;
+  const b=e.target.closest('.titem');if(!b||!S||S.phase!=='teach')return;
+  audio();selectItem(b.dataset.id);
+  if(S.selected)$('#bin0 .bin-btn').focus();
+  else{const t=$('#tray .titem[data-id="'+b.dataset.id+'"]');if(t)t.focus()}
+});
+// whole box is a tap target; the native .bin-btn inside it makes it reachable by keyboard
+document.querySelectorAll('.bin').forEach(b=>b.addEventListener('click',e=>{
+  if(!(S&&S.phase==='teach'&&S.selected))return;
+  const kb=e.detail===0;
+  placeItem(S.selected,+b.dataset.bin);
+  if(kb){const t=$('#tray .titem');(t||$('#testBtn')).focus()}
+}));
+document.querySelectorAll('.bin-items').forEach(box=>box.addEventListener('click',e=>{
+  const t=e.target.closest('.thumb-btn');if(!t)return;
+  e.stopPropagation();           // don't also drop the selected tray item into this box
+  takeBack(+t.dataset.k,t);
+}));
+
+/* ---- testing ---- */
+function startTest(){
+  if(!S||S.phase!=='teach'||!S.examples.length)return;
+  const known=new Set(S.examples.map(e=>e.id));
+  S.testQ=S.tray.concat(S.round.test.filter(id=>!known.has(id)));
+  S.taught=S.examples.slice();          // exactly what the child taught, for the Trick recap
+  S.tray=[];S.selected=null;S.phase='test';renderBottom();
+  $('#judge').classList.add('hidden');$('#mystery').innerHTML='';
+  sfx.pop();mood('happy');
+  say("Test time! Now I will guess all by myself. You tell me if I am right!",nextTest);
+}
+function clearGuess(){document.querySelectorAll('.bin.guess').forEach(b=>b.classList.remove('guess'))}
+function nextTest(){
+  hideThought();clearGuess();$('#judge').classList.add('hidden');
+  if(!S.testQ.length)return finish();
+  S.cur=S.testQ.shift();
+  const m=$('#mystery');m.innerHTML=itemSVG(S.cur);m.classList.remove('pop');void m.offsetWidth;m.classList.add('pop');
+  mood('think');sfx.think();
+  say(pick(['Hmm... a new one! Where does it go?','Ooh! Let me think...','Thinking... thinking...']),doGuess,2000);
+}
+function showThought(r){
+  const it=ITEMS[S.cur],ex=ITEMS[r.ex.id];
+  const chip=(t)=>{const same=it[t.f]===ex[t.f];return `<span class="chip ${same?'same':'diff'}">${t.icon}${same?'✓':'✗'}</span>`};
+  $('#thought').innerHTML=`<div class="t-title">I remember…</div>${itemSVG(r.ex.id)}<div class="t-bin">${S.round.bins[r.ex.bin].icon}</div><div class="chips">${TRAITS.map(chip).join('')}</div>${r.top?`<div class="t-look">I look at ${r.top.icon} ${r.top.word} most</div>`:''}`;
+  $('#thought').classList.remove('hidden');$('#center').classList.add('has-thought');
+}
+function doGuess(){
+  const r=classify(S.cur);S.res=r;
+  const ex=ITEMS[r.ex.id],bn=S.round.bins[r.bin].name;
+  showThought(r);$('#bin'+r.bin).classList.add('guess');mood('happy');sfx.pop();
+  let line;
+  if(r.onlyOne)line=`I only ever saw things in the ${bn}. So... the ${bn}!`;
+  else if(r.ex.id===S.cur)line=`I remember this one! The ${bn}!`;
+  else line=`It looks like the ${ex.name}. So I think... the ${bn}!`;
+  say(line+' Am I right?');
+  $('#judge').classList.remove('hidden');
+}
+function judge(ok){
+  if(!S||S.phase!=='test'||!S.res)return;
+  $('#judge').classList.add('hidden');
+  const r=S.res;S.res=null;S.total++;
+  const correct=ok?r.bin:1-r.bin;
+  const k=S.nextK++;
+  clearGuess();S.examples.push({id:S.cur,bin:correct,k});addThumb(correct,S.cur,k);S.marks.push(ok);
+  $('#mystery').innerHTML='';
+  if(ok){S.right++;sfx.yay();mood('happy');say(pick(['Yay! I got it!','Hooray! You taught me well!','Woo-hoo! I was right!']),nextTest,1500)}
+  else{sfx.oops();mood('sad');say(`Oops! I made a mistake. Thank you for fixing me! The ${ITEMS[S.cur].name} goes in the ${S.round.bins[correct].name}. Now I know!`,nextTest,2500)}
+}
+/* Trick the Robot recap, built from what the child REALLY put in each box */
+const CNAME=['red','yellow','green','blue'];
+function andList(a){return a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a[a.length-1]}
+function trickRecap(){
+  const b=S.round.bins,ex=S.taught;
+  const cols=[0,1].map(k=>[...new Set(ex.filter(e=>e.bin===k).map(e=>ITEMS[e.id].c))].sort());
+  if(!cols[0].length||!cols[1].length){
+    const k=cols[0].length?0:1;
+    return `You only taught me things for the ${b[k].name}, so I thought everything goes in the ${b[k].name}! Tricky examples make a silly robot.`;
+  }
+  if(cols[0].some(c=>cols[1].includes(c)))
+    return `You showed me the same colours in both boxes, so colour could not trick me. I had to look at shape and size instead! Next time, try giving me only green animals and yellow food.`;
+  const w=k=>andList(cols[k].map(c=>CNAME[c]));
+  return `In the ${b[0].name} I only saw ${w(0)} things, and in the ${b[1].name} I only saw ${w(1)} things. So I thought ${w(0)} means ${b[0].word} and ${w(1)} means ${b[1].word}! Tricky examples make a silly robot.`;
+}
+function finish(){
+  S.phase='done';renderBottom();hideThought();$('#mystery').innerHTML='';
+  $('#doneStars').innerHTML=S.marks.map(m=>m?'⭐':'💥').join('')||'🤖';
+  const t=S.total;let msg;
+  if(!t)msg='There was nothing new for me to guess!';
+  else if(S.right===t)msg=`I got all ${t} right! You are a great teacher!`;
+  else if(S.right>=t/2)msg=`I got ${S.right} out of ${t} right. When you fixed me, I learned something new!`;
+  else msg=`I got lots of them wrong! Silly robot! I only know what you show me.`;
+  const outro=S.round.sneaky?trickRecap():S.round.outro;
+  if(outro)msg+=' '+outro;
+  if(t&&S.right>=t/2){mood('happy');sfx.yay()}else{mood('sad');sfx.oops()}
+  say(msg);
+}
+
+/* ---- buttons ---- */
+$('#cards').addEventListener('click',e=>{const c=e.target.closest('.card');if(c)startRound(+c.dataset.r)});
+$('#testBtn').addEventListener('click',startTest);
+$('#yesBtn').addEventListener('click',()=>judge(true));
+$('#noBtn').addEventListener('click',()=>judge(false));
+$('#againBtn').addEventListener('click',()=>startRound(S.ri));
+$('#moreBtn').addEventListener('click',showMenu);
+$('#homeBtn').addEventListener('click',showMenu);
+$('#robotBox').addEventListener('click',()=>{if(lastLine)say(lastLine)});
+$('#menuRobotHolder').addEventListener('click',sayMenu);
+$('#soundBtn').addEventListener('click',()=>{
+  soundOn=!soundOn;$('#soundBtn').textContent=soundOn?'🔊':'🔇';
+  if(!soundOn&&'speechSynthesis' in window)speechSynthesis.cancel();
+});
+$('#grownBtn').addEventListener('click',()=>$('#grown').classList.remove('hidden'));
+$('#closeGrown').addEventListener('click',()=>$('#grown').classList.add('hidden'));
+$('#playBtn').addEventListener('click',()=>{$('#start').classList.add('hidden');audio();sfx.yay();showMenu()});
+
+buildMenu();
+$('#startRobotHolder').innerHTML=ROBOT_SVG.replace('ROBOTID','startRobot');
+$('#startRobotHolder').querySelector('svg').style.height='100%';
+</script>
+</body>
+</html>

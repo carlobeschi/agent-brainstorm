@@ -1,0 +1,287 @@
+<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'"><script>const sessionMemory={getItem(k){return this[k]??null},setItem(k,v){this[k]=String(v)},removeItem(k){delete this[k]}}</script>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Draw-and-Guess Doodle Buddy</title>
+<style>
+:root{font:18px system-ui;color:#30234c;background:#f0e8ff}*{box-sizing:border-box}body{margin:0}main{max-width:960px;margin:auto;padding:24px}header,.actions,.choices{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{justify-content:space-between}h1{font-size:clamp(2.25rem,7vw,4rem);margin:.4em 0;letter-spacing:-.065em;line-height:1}.game{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:18px;margin-top:18px}.pad,.friend{border:2px solid;border-radius:24px;padding:14px;background:#fff}.pad p,.friend p{margin:0 0 12px;font-weight:750}.friend{text-align:center;background:#fff2b8}.friend svg{width:135px;max-width:100%;display:block;margin:6px auto 12px}canvas{width:100%;height:auto;display:block;background-color:#fffcff;background-image:radial-gradient(#e2d4ee 1px,transparent 1px);background-size:20px 20px;border:2px dashed #9e82b6;border-radius:16px;touch-action:none;cursor:crosshair}.actions{margin-top:14px}.choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.choices button{padding:6px}.primary{background:#cabcff}button{font:inherit;font-weight:750;color:inherit;background:#fff;border:2px solid;border-radius:13px;min-height:48px;padding:8px 13px;cursor:pointer;box-shadow:0 3px #30234c}button:disabled{opacity:.48;cursor:default}button:focus-visible,summary:focus-visible{outline:4px solid #7953da;outline-offset:3px}.meter{display:flex;justify-content:center;gap:6px;margin:10px auto 14px}.meter span{border:2px solid transparent;border-radius:12px;padding:3px 6px}.meter .selected{border-color:#30234c;background:white}.thinking svg{animation:wiggle .4s ease-in-out infinite alternate}@keyframes wiggle{from{transform:rotate(-8deg)}to{transform:rotate(8deg)}}[hidden]{display:none!important}details{margin-top:20px}summary{cursor:pointer;font-weight:750}@media(max-width:640px){main{padding:14px}.game{grid-template-columns:1fr}.friend svg{width:88px}}@media(prefers-reduced-motion:reduce){.thinking svg{animation:none}}
+
+[hidden]{display:none!important}.welcome{text-align:center;padding:24px;background:#fff;border:2px solid;border-radius:24px;margin:18px 0}.welcome button{font-size:1.45rem;min-width:150px}.replay{font-size:.9rem}.face{display:none}.mood-thinking .face-thinking,.mood-oops .face-oops,.mood-happy .face-happy,.mood-ready .face-ready{display:inline}.mood-thinking{animation:wonder .45s ease-in-out infinite alternate}.mood-oops{animation:wonder .22s ease-in-out 4 alternate}.mood-happy{animation:cheer .35s ease-out 2 alternate}@keyframes wonder{from{transform:rotate(-8deg)}to{transform:rotate(8deg)}}@keyframes cheer{to{transform:translateY(-14px)}}@media(prefers-reduced-motion:reduce){.mood-thinking,.mood-oops,.mood-happy{animation:none}}
+
+#yes{width:100%;margin:0 0 12px;background:#d4f6a3;font-size:1.25rem}.friend .thumbnail,.thumbnail{width:54px;height:54px;margin:0 auto;display:block;background:white;border:2px solid;border-radius:10px}.memory{margin:10px auto}.gallery{display:flex;flex-wrap:wrap;gap:10px;list-style:none;padding:0}.gallery li{text-align:center}.friend .character{overflow:visible}
+</style>
+<main>
+<header><h1>Doodle Buddy</h1><button id="sound" aria-pressed="true" hidden>🔊 Sound on</button></header>
+<section class="welcome" id="welcome"><button class="primary" id="play">▶ Play</button></section>
+<div id="game" hidden>
+<div class="game">
+<section class="pad" aria-label="Drawing area">
+<p>Draw one shape. Try a ○, □, △ or ╱.</p>
+<canvas id="canvas" width="640" height="460" aria-label="Draw a shape with your finger or mouse"></canvas>
+<div class="actions"><button class="primary" id="guess" disabled>✨ Guess my doodle</button><button id="clear" disabled>Clear</button></div>
+</section>
+<section class="friend" id="friend" aria-label="Doodle Buddy">
+<svg class="character mood-ready" viewBox="0 0 160 145" aria-hidden="true"><g stroke="#30234c" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M24 99Q1 89 9 74m126 25q24-10 17-24" fill="none"/><path d="M36 124l-2 11m87-11 4 11" fill="none"/><path d="M26 55Q15 33 43 28Q48 7 76 18Q97 4 113 26Q141 23 140 55Q158 72 141 94Q139 122 112 124H48Q21 124 20 99Q7 78 26 55Z" fill="#b79af9"/><circle cx="59" cy="70" r="4" fill="#30234c"/><circle cx="102" cy="70" r="4" fill="#30234c"/><path class="face face-ready" d="M72 83q9 13 18 0" fill="none"/><path class="face face-thinking" d="M75 87h12" fill="none"/><path class="face face-happy" d="M68 80q13 24 26 0Z" fill="#fff"/><circle class="face face-oops" cx="81" cy="85" r="7" fill="#fff"/><path d="M45 82h7m58 0h7" stroke="#fa8db2"/></g></svg>
+<p id="result" role="status">I’m ready to guess!</p>
+<button class="replay" id="replay">🔊 Say it again</button>
+<div id="meter" class="meter" hidden><span data-level="low">🤔</span><span data-level="high">😀</span><strong id="certainty"></strong></div>
+<div class="memory" id="match" hidden></div>
+<div id="teach" hidden><button id="yes">👍 Yes!</button><p>No, it’s a…</p><div class="choices">
+<button data-shape="circle">○ Circle</button><button data-shape="square">□ Square</button><button data-shape="triangle">△ Triangle</button><button data-shape="line">╱ Line</button>
+</div></div>
+</section>
+</div>
+<section id="learned" hidden><h2>My learned doodles</h2><ul id="gallery" class="gallery"></ul></section>
+<details><summary>Grown-up note</summary><p>Buddy fits drawings into a small grid and compares their ink patterns to saved examples. A close match and a good lead over other shapes makes Buddy more sure. Try an unusual square, correct the guess and draw it again. Corrected doodles are saved in this browser when local storage is available.</p><button id="forget">Forget my examples</button></details>
+</div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const canvas = $('canvas'), ctx = canvas.getContext('2d');
+const gridSize = 20;
+function pattern(strokes) {
+  const points = strokes.flat();
+  const xs = points.map(point => point[0]), ys = points.map(point => point[1]);
+  const left = Math.min(...xs), top = Math.min(...ys);
+  const width = Math.max(...xs)-left, height = Math.max(...ys)-top;
+  const scale = (gridSize-3)/Math.max(width,height,1);
+  const center = (gridSize-1)/2;
+  const cells = new Map();
+  function plot(x,y) {
+    const col = Math.round((x-left-width/2)*scale+center);
+    const row = Math.round((y-top-height/2)*scale+center);
+    cells.set(row*gridSize+col,[col,row]);
+  }
+  for (const stroke of strokes) {
+    plot(...stroke[0]);
+    for (let i=1;i<stroke.length;i++) {
+      const [x,y] = stroke[i-1], [nextX,nextY] = stroke[i];
+      const steps = Math.max(1,Math.ceil(Math.hypot(nextX-x,nextY-y)*scale*2));
+      for (let step=1;step<=steps;step++) plot(x+(nextX-x)*step/steps,y+(nextY-y)*step/steps);
+    }
+  }
+  return [...cells.values()];
+}
+function difference(a,b) {
+  function oneWay(from,to) {
+    return from.reduce((sum,[x,y]) => {
+      let closest = Infinity;
+      for (const [col,row] of to) closest = Math.min(closest,(x-col)**2+(y-row)**2);
+      return sum+Math.sqrt(closest);
+    },0)/from.length;
+  }
+  return (oneWay(a,b)+oneWay(b,a))/2;
+}
+const templates = [];
+function seed(shape,points) { templates.push({shape,ink:pattern([points])}); }
+seed('circle',Array.from({length:41},(_,i) => [50+48*Math.cos(i*Math.PI/20),50+48*Math.sin(i*Math.PI/20)]));
+seed('square',[[0,0],[100,0],[100,100],[0,100],[0,0]]);
+seed('triangle',[[50,0],[100,95],[0,95],[50,0]]);
+seed('triangle',[[0,0],[100,0],[50,95],[0,0]]);
+for (let angle=0;angle<Math.PI;angle+=Math.PI/12) seed('line',[[0,0],[100*Math.cos(angle),100*Math.sin(angle)]]);
+const shapes = {circle:'○',square:'□',triangle:'△',line:'╱'};
+const storageKey = 'doodle-buddy.examples.v1';
+let learned = [];
+try {
+  const saved = JSON.parse(sessionMemory.getItem(storageKey));
+  if (Array.isArray(saved)) learned = saved.filter(sample =>
+    sample && Object.hasOwn(shapes,sample.shape) && Array.isArray(sample.ink) &&
+    sample.ink.length > 0 && sample.ink.length <= gridSize ** 2 &&
+    sample.ink.every(cell => Array.isArray(cell) && cell.length === 2 &&
+      cell.every(value => Number.isInteger(value) && value >= 0 && value < gridSize))
+  ).slice(0,24);
+} catch {}
+function saveLearned() {
+  try { sessionMemory.setItem(storageKey, JSON.stringify(learned)); } catch {}
+  renderGallery();
+}
+function thumbnail(sample) {
+  const dots = sample.ink.map(([x,y]) => '<circle cx="' + (x+.5) + '" cy="' + (y+.5) + '" r=".72"/>').join('');
+  return '<svg class="thumbnail" viewBox="0 0 20 20" fill="#6240ac" role="img" aria-label="' + sample.shape + ' example">' + dots + '</svg>';
+}
+function renderGallery() {
+  $('learned').hidden = !learned.length;
+  $('gallery').innerHTML = learned.map(sample => '<li>' + thumbnail(sample) + shapes[sample.shape] + '</li>').join('');
+}
+function recognize(ink) {
+  const byShape = new Map();
+  for (const sample of [...learned,...templates]) {
+    const score = difference(ink,sample.ink);
+    if (!byShape.has(sample.shape) || score < byShape.get(sample.shape).score) {
+      byShape.set(sample.shape,{sample,score});
+    }
+  }
+  const [best, second] = [...byShape.values()].sort((a,b) => a.score-b.score);
+  return {sample:best.sample,sure:best.score < 1.65 && second.score-best.score > .42};
+}
+let strokes = [], activePointer, inkLength = 0, pending, lastInk;
+
+let sound = true, audio, narration = '';
+function unlockAudio() {
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (!Audio) return;
+  audio ||= new Audio();
+  audio.resume().catch(() => {});
+}
+function say(message) {
+  narration = message;
+  if (!sound || !('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+  const voice = new SpeechSynthesisUtterance(message);
+  voice.lang = 'en';
+  voice.rate = .86;
+  speechSynthesis.speak(voice);
+}
+function chime(correct = true) {
+  if (!sound || !audio) return;
+  const tone = audio.createOscillator(), volume = audio.createGain(), now = audio.currentTime;
+  tone.frequency.setValueAtTime(correct ? 540 : 460, now);
+  tone.frequency.setValueAtTime(correct ? 740 : 320, now + .09);
+  volume.gain.setValueAtTime(.09, now);
+  volume.gain.exponentialRampToValueAtTime(.001, now + .24);
+  tone.connect(volume).connect(audio.destination);
+  tone.start(now);
+  tone.stop(now + .25);
+}
+function mood(state) {
+  const face = document.querySelector('.character');
+  face.classList.remove('mood-ready', 'mood-thinking', 'mood-happy', 'mood-oops');
+  // Restart the feedback animation even when the same result happens twice.
+  void face.getBoundingClientRect();
+  face.classList.add('mood-' + state);
+}
+$('replay').onclick = () => { if (narration) say(narration); };
+$('sound').onclick = () => {
+  sound = !sound;
+  $('sound').textContent = sound ? '🔊 Sound on' : '🔇 Sound off';
+  $('sound').setAttribute('aria-pressed', sound);
+  $('replay').disabled = !sound;
+  if (sound) { unlockAudio(); if (narration) say(narration); }
+  else if ('speechSynthesis' in window) speechSynthesis.cancel();
+};
+function setResult(message, speak = true) {
+  $('result').textContent = message;
+  narration = message;
+  if (speak) say(message);
+}
+function position(event) {
+  const rect = canvas.getBoundingClientRect();
+  return [Math.max(0,Math.min(canvas.width,(event.clientX-rect.left-canvas.clientLeft)*canvas.width/canvas.clientWidth)),
+    Math.max(0,Math.min(canvas.height,(event.clientY-rect.top-canvas.clientTop)*canvas.height/canvas.clientHeight))];
+}
+function paint(from,to) {
+  ctx.strokeStyle = '#6240ac';
+  ctx.lineWidth = 9;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(...from);
+  ctx.lineTo(...to);
+  ctx.stroke();
+}
+function hideGuess() {
+  clearTimeout(pending);
+  pending = undefined;
+  lastInk = undefined;
+  mood('ready');
+  $('meter').hidden = true;
+  $('teach').hidden = $('match').hidden = true;
+}
+function updateButtons() {
+  $('guess').disabled = inkLength < 18 || activePointer !== undefined || pending !== undefined;
+  $('clear').disabled = !strokes.length;
+}
+canvas.addEventListener('pointerdown',event => {
+  if (!event.isPrimary || event.button !== 0 || activePointer !== undefined) return;
+  hideGuess();
+  setResult('Keep drawing!',false);
+  activePointer = event.pointerId;
+  canvas.setPointerCapture(activePointer);
+  const point = position(event);
+  strokes.push([point]);
+  paint(point,[point[0]+.01,point[1]]);
+  updateButtons();
+});
+canvas.addEventListener('pointermove',event => {
+  if (event.pointerId !== activePointer) return;
+  const stroke = strokes.at(-1);
+  const point = position(event), previous = stroke.at(-1);
+  const length = Math.hypot(point[0]-previous[0],point[1]-previous[1]);
+  if (length < 1) return;
+  inkLength += length;
+  stroke.push(point);
+  paint(previous,point);
+});
+function finish(event) {
+  if (event.pointerId !== activePointer) return;
+  activePointer = undefined;
+  updateButtons();
+  if (event.type === 'pointerup') setResult(inkLength < 18 ? 'Draw a little more.' : 'Tap Guess my doodle when you’re ready.');
+}
+canvas.addEventListener('pointerup',finish);
+canvas.addEventListener('pointercancel',finish);
+canvas.addEventListener('lostpointercapture',finish);
+$('guess').onclick = () => {
+  if ($('guess').disabled) return;
+  hideGuess();
+  mood('thinking');
+  setResult('Thinking…');
+  pending = setTimeout(() => {
+    pending = undefined;
+    lastInk = pattern(strokes);
+    const {sample,sure} = recognize(lastInk);
+    const {shape} = sample;
+    mood('ready');
+    $('match').innerHTML = 'This reminded me of…' + thumbnail(sample);
+    $('match').hidden = false;
+    document.querySelectorAll('[data-shape]').forEach(button => { button.hidden = button.dataset.shape === shape; });
+    $('meter').hidden = false;
+    $('teach').hidden = false;
+    $('certainty').textContent = sure ? 'Pretty sure' : 'Not sure';
+    document.querySelectorAll('[data-level]').forEach(face => face.classList.toggle('selected',face.dataset.level === (sure ? 'high' : 'low')));
+    setResult((sure ? 'I think it’s a ' : 'Maybe it’s a ') + shape + '! Tap Yes if I got it, or pick the right shape.');
+    $('yes').focus();
+    updateButtons();
+  },580);
+  updateButtons();
+};
+function clearPad(message) {
+  hideGuess();
+  strokes = [];
+  activePointer = undefined;
+  inkLength = 0;
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  updateButtons();
+  setResult(message);
+}
+document.querySelectorAll('[data-shape]').forEach(button => {
+  button.onclick = () => {
+    if (!lastInk) return;
+    learned = learned.filter(sample => difference(lastInk,sample.ink) !== 0);
+    learned.unshift({shape:button.dataset.shape,ink:lastInk});
+    learned = learned.slice(0,24);
+    saveLearned();
+    clearPad('Oops! I’ll remember your ' + button.dataset.shape + '. Draw again!');
+    mood('oops');
+    chime(false);
+    $('replay').focus();
+  };
+});
+$('yes').onclick = () => {
+  if (!lastInk) return;
+  clearPad('I got it right! Draw another shape.');
+  mood('happy');
+  chime();
+  $('replay').focus();
+};
+$('clear').onclick = () => clearPad('Draw another shape!');
+$('forget').onclick = () => { learned = []; saveLearned(); clearPad('Your examples are cleared.'); };
+$('play').onclick = () => {
+  $('welcome').hidden = true;
+  $('game').hidden = $('sound').hidden = false;
+  unlockAudio();
+  renderGallery();
+  setResult('Hi! Draw a circle, square, triangle, or line. Then tap Guess my doodle.');
+  $('replay').focus();
+};
+</script>
+</html>

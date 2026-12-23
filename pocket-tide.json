@@ -1,0 +1,19 @@
+{
+  "scenarios": [
+    {
+      "id": "pocket-tide",
+      "title": "A tiny browser game in 30 seconds",
+      "run": {
+        "problem": "Invent and build a tiny browser game that someone can understand and enjoy within 30 seconds. One self-contained HTML file (no libraries, no network), playable with mouse or touch. Make it original and a little surprising, not a clone of a known game.",
+        "context": "",
+        "research": "off",
+        "ideas_per_agent": 5,
+        "top": 1,
+        "refine": true
+      },
+      "expect": {
+        "winners_by": "agents"
+      }
+    }
+  ]
+}

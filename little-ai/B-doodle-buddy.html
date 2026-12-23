@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'"><script>const sessionMemory={getItem(k){return this[k]??null},setItem(k,v){this[k]=String(v)},removeItem(k){delete this[k]}}</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Doodle Buddy</title>
+<style>
+:root{--bg:#f1f3ff;--ink:#3b2c5a}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
+  font-family:"Comic Sans MS","Chalkboard SE","Marker Felt","Segoe Print",system-ui,sans-serif;
+  user-select:none;-webkit-user-select:none;overflow:hidden;touch-action:manipulation}
+button{font-family:inherit;color:inherit;cursor:pointer;border:none;background:none}
+.hidden{display:none!important}
+header{height:64px;display:flex;align-items:center;gap:10px;padding:0 12px;background:#d0bfff;box-shadow:0 3px 0 #b197fc}
+header h1{flex:1;margin:0;font-size:clamp(18px,3.4vw,28px);text-align:center}
+.icon-btn{width:48px;height:48px;border-radius:50%;background:#fff;font-size:24px;box-shadow:0 3px 0 #9775fa;flex:none;position:relative}
+.icon-btn:active{transform:translateY(2px)}
+.badge{position:absolute;top:-4px;right:-6px;background:#ff6b6b;color:#fff;font-size:13px;border-radius:10px;padding:1px 6px;font-family:system-ui,sans-serif}
+
+#main{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(270px,1fr);gap:14px;padding:12px;height:calc(100% - 64px)}
+#paperCol{display:flex;flex-direction:column;gap:10px;min-height:0}
+#paper{flex:1;min-height:0;background:#fff;border-radius:28px;box-shadow:0 6px 0 #d0bfff;position:relative;overflow:hidden;
+  background-image:radial-gradient(#e9ecef 1.5px,transparent 1.5px);background-size:28px 28px}
+#pad{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+#hint{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:clamp(22px,4vh,34px);opacity:.35;pointer-events:none;text-align:center;padding:20px}
+#tools{display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap}
+.crayon{width:46px;height:46px;border-radius:50%;border:4px solid #fff;box-shadow:0 3px 0 rgba(0,0,0,.15)}
+.crayon.on{transform:scale(1.2);border-color:#3b2c5a}
+.big-btn{font-size:clamp(20px,3vh,28px);font-weight:bold;padding:12px 24px;border-radius:40px;background:#51cf66;color:#fff;box-shadow:0 6px 0 #2f9e44}
+.big-btn:active{transform:translateY(4px);box-shadow:0 2px 0 #2f9e44}
+.big-btn:disabled{background:#ced4da;box-shadow:0 6px 0 #adb5bd;cursor:default}
+.big-btn.grey{background:#fff;color:var(--ink);box-shadow:0 6px 0 #ced4da}
+.big-btn.blue{background:#4dabf7;box-shadow:0 6px 0 #1c7ed6}
+.pulse{animation:pulse 1s ease-in-out infinite}
+
+#buddyCol{display:flex;flex-direction:column;align-items:center;gap:8px;min-height:0;overflow:auto;padding-bottom:6px}
+#speech{background:#fff;border-radius:22px;padding:10px 16px;font-size:clamp(16px,2.4vh,21px);box-shadow:0 3px 0 #d0bfff;position:relative;min-height:54px;width:100%;text-align:center;line-height:1.3}
+#speech::after{content:"";position:absolute;bottom:-16px;left:50%;margin-left:-12px;border-left:12px solid transparent;border-right:12px solid transparent;border-top:16px solid #fff}
+#pipBox{height:clamp(110px,24vh,200px);flex:none;margin-top:10px;cursor:pointer;position:relative}
+#pipBox svg{height:100%;width:auto;overflow:visible}
+#thinkDots{position:absolute;top:-6px;right:-30px;font-size:30px;letter-spacing:2px}
+#thinkDots span{animation:dot 1s infinite;opacity:.2}
+#thinkDots span:nth-child(2){animation-delay:.2s}#thinkDots span:nth-child(3){animation-delay:.4s}
+
+#result{width:100%;background:#fff;border-radius:22px;padding:10px;display:flex;gap:10px;align-items:center;box-shadow:0 3px 0 #d0bfff;animation:popin .4s ease-out}
+#meterBox{flex:1;display:flex;flex-direction:column;gap:6px}
+#meter{display:flex;align-items:center;gap:8px}
+#meterFace{font-size:40px;line-height:1}
+.bar{flex:1;height:20px;background:#f1f3f5;border-radius:10px;overflow:hidden}
+.bar>div{height:100%;border-radius:10px;background:linear-gradient(90deg,#ffa94d,#ffd43b,#51cf66);transition:width .6s}
+.cand{display:flex;align-items:center;gap:6px}
+.cand .sicon{width:26px;height:26px}
+.cand .bar{height:10px}
+#matchBox{text-align:center;font-size:14px;width:96px;flex:none}
+#matchCanvas{width:84px;height:84px;background:#f8f9fa;border-radius:16px;border:3px dashed #b197fc}
+
+#answer{width:100%;display:flex;flex-direction:column;align-items:center;gap:8px}
+#noLabel{font-size:20px}
+#shapeBtns{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.shape-btn{width:clamp(56px,8vh,72px);height:clamp(56px,8vh,72px);background:#fff;border-radius:18px;box-shadow:0 4px 0 #d0bfff;padding:6px}
+.shape-btn:active{transform:translateY(3px)}
+.shape-btn .sicon{width:100%;height:100%}
+
+/* Pip moods */
+.m{display:none}
+.m-happy{display:inline}
+#pipBox.sad .m-happy,#pipBox.think .m-happy,#pipBox.wow .m-happy{display:none}
+#pipBox.sad .m-sad,#pipBox.think .m-think,#pipBox.wow .m-wow{display:inline}
+.bob{animation:bob 2.6s ease-in-out infinite}
+#pipBox.think .pupils{animation:look 1.1s ease-in-out infinite}
+#pipBox.jump svg{animation:jump .5s ease-out}
+#pipBox.sad .pupils{transform:translateY(6px)}
+
+@keyframes bob{50%{transform:translateY(-6px)}}
+@keyframes look{0%,100%{transform:translate(-8px,-6px)}50%{transform:translate(8px,-6px)}}
+@keyframes jump{30%{transform:translateY(-22px) scale(1.05)}60%{transform:translateY(0)}}
+@keyframes popin{0%{transform:scale(.4);opacity:0}70%{transform:scale(1.06)}100%{transform:scale(1);opacity:1}}
+@keyframes dot{50%{opacity:1}}
+@keyframes pulse{50%{transform:scale(1.07)}}
+
+.overlay{position:fixed;inset:0;background:rgba(59,44,90,.55);display:flex;align-items:center;justify-content:center;z-index:100;padding:16px}
+.panel{background:#fff;border-radius:28px;padding:22px 26px;max-width:680px;max-height:90vh;overflow:auto;font-family:system-ui,sans-serif;line-height:1.5;font-size:16px}
+.panel h2{margin-top:0;font-family:"Comic Sans MS","Chalkboard SE",system-ui,sans-serif}
+#start .panel{text-align:center;font-family:inherit}
+#start .big-btn{font-size:34px;padding:18px 40px}
+.mem-row{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:2px dashed #eee;flex-wrap:wrap}
+.mem-row .sicon{width:44px;height:44px;flex:none}
+.mem-row canvas{width:56px;height:56px;border-radius:10px;background:#f8f9fa;display:block}
+.mem-row canvas.seed{opacity:.55}
+.mem-item{position:relative;padding:0;border-radius:10px}
+.mem-item .x{position:absolute;top:-6px;right:-6px;width:24px;height:24px;border-radius:50%;background:#ff6b6b;color:#fff;font:bold 14px/24px system-ui,sans-serif;text-align:center}
+button:focus-visible{outline:5px solid #4dabf7;outline-offset:3px}
+#againBtn{margin-top:4px}
+.mem-empty{opacity:.6;font-size:15px}
+
+@media (max-aspect-ratio:1/1){
+  /* Pip + speech on top (auto row), drawing pad fills the rest and never collapses */
+  #main{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr);overflow:auto}
+  #paperCol{min-height:280px}
+  #paper{min-height:220px}
+  #buddyCol{order:-1;display:grid;grid-template-columns:auto 1fr;grid-template-areas:"pip speech" "result result" "answer answer" "again again";align-items:center;overflow:visible}
+  #againBtn{grid-area:again;justify-self:center}
+  #pipBox{grid-area:pip;height:110px;margin:0}
+  #speech{grid-area:speech}
+  #speech::after{left:-10px;top:50%;bottom:auto;margin:-10px 0 0;border-top:10px solid transparent;border-bottom:10px solid transparent;border-right:14px solid #fff;border-left:0}
+  #result{grid-area:result}#answer{grid-area:answer}
+  #thinkDots{right:-10px}
+}
+</style>
+</head>
+<body>
+<header>
+  <button class="icon-btn" id="memBtn" title="Pip's memory book" aria-label="Memory book">📒<span class="badge" id="memCount">0</span></button>
+  <h1>Doodle Buddy</h1>
+  <button class="icon-btn" id="soundBtn" title="Sound on/off" aria-label="Sound on or off">🔊</button>
+  <button class="icon-btn" id="grownBtn" title="For grown-ups" aria-label="Note for grown-ups">👪</button>
+</header>
+
+<div id="main">
+  <div id="paperCol">
+    <div id="paper"><canvas id="pad"></canvas><div id="hint">✏️ Draw a shape here!</div></div>
+    <div id="tools">
+      <div id="crayons" style="display:flex;gap:8px"></div>
+      <button class="big-btn grey" id="undoBtn" aria-label="Undo last line">↩️ Undo</button>
+      <button class="big-btn grey" id="clearBtn">🧽 Clear</button>
+      <button class="big-btn" id="guessBtn">👀 Guess!</button>
+    </div>
+  </div>
+  <div id="buddyCol">
+    <div id="speech"></div>
+    <div id="pipBox" title="Tap me to hear again"></div>
+    <div id="result" class="hidden">
+      <div id="meterBox">
+        <div id="meter"><span id="meterFace">🤔</span><div class="bar"><div id="meterFill" style="width:0"></div></div></div>
+        <div id="cands"></div>
+      </div>
+      <div id="matchBox">It looks like…<br><canvas id="matchCanvas" width="168" height="168"></canvas></div>
+    </div>
+    <div id="answer" class="hidden">
+      <button class="big-btn" id="yesBtn">👍 Yes!</button>
+      <div id="noLabel">👎 No, it's a…</div>
+      <div id="shapeBtns"></div>
+    </div>
+    <button class="big-btn blue hidden" id="againBtn">✏️ Draw again!</button>
+  </div>
+</div>
+
+<div class="overlay" id="start">
+  <div class="panel">
+    <div id="startPip" style="height:170px"></div>
+    <h2>Doodle Buddy</h2>
+    <button class="big-btn" id="playBtn">▶ Play</button>
+  </div>
+</div>
+
+<div class="overlay hidden" id="memory">
+  <div class="panel">
+    <h2>📒 Pip's memory book</h2>
+    <p style="margin-top:0">These are all the drawings Pip remembers. Faded ones are the few Pip started with. Bright ones were taught by you! Tap ✖ on a drawing you taught to make Pip forget just that one.</p>
+    <div id="memRows"></div>
+    <p><button class="big-btn blue" id="closeMem">OK!</button></p>
+  </div>
+</div>
+
+<div class="overlay hidden" id="grown">
+  <div class="panel">
+    <h2>👪 A note for grown-ups</h2>
+    <p><b>What is happening:</b> when your child taps 👀, Pip shrinks the drawing onto a tiny 32×32 grid of dots, blurs it a little, and compares it with every drawing in its memory book. The most similar memory wins. That is a real (tiny) pattern-recognition AI, a <i>nearest-neighbour</i> classifier, written in a few lines of plain JavaScript.</p>
+    <p><b>The face meter</b> (😀 sure → 🙂 → 🤔 → 😕 not sure) shows how close the best match was, and how far ahead it was of the next-best shape. The small bars show the runner-ups. The "It looks like…" picture is the exact memory Pip used.</p>
+    <p><b>Learning:</b> Pip starts with just a few neat computer-drawn circles, squares, triangles and lines, and knows <i>no</i> stars or hearts at all. When your child taps "No, it's a…", the drawing is added to Pip's memory, so similar drawings are recognised next time. Draw a heart, teach it twice, and watch Pip start getting hearts right. Pip also keeps a drawing when it guessed right but was unsure.</p>
+    <p><b>Things to try and talk about:</b> draw a wobbly circle. Is Pip sure? · Teach Pip that a circle is a "square" and see it get confused. What happens when an AI learns something wrong? · "Does Pip really <i>see</i>, or does it compare dots?"</p>
+    <p>Pip's memory is saved in this browser only (sessionMemory). Nothing is sent anywhere.</p>
+    <p><button class="big-btn grey" id="forgetBtn">🗑️ Make Pip forget everything</button></p>
+    <p><button class="big-btn blue" id="closeGrown">OK!</button></p>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $=s=>document.querySelector(s);
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+
+/* ================= ART ================= */
+const PIP_SVG=`<svg viewBox="0 0 200 200" aria-label="Pip"><g class="bob">
+ <path d="M58 34 L46 4 L84 26Z" fill="#b197fc" stroke="#7048e8" stroke-width="5" stroke-linejoin="round"/>
+ <path d="M142 34 L154 4 L116 26Z" fill="#b197fc" stroke="#7048e8" stroke-width="5" stroke-linejoin="round"/>
+ <path d="M100 20 C160 20 180 70 178 115 C176 165 140 186 100 186 C60 186 24 165 22 115 C20 70 40 20 100 20Z" fill="#b197fc" stroke="#7048e8" stroke-width="5"/>
+ <ellipse cx="100" cy="150" rx="44" ry="26" fill="#d0bfff"/>
+ <circle cx="72" cy="88" r="25" fill="#fff"/><circle cx="128" cy="88" r="25" fill="#fff"/>
+ <g class="pupils"><circle cx="75" cy="92" r="12" fill="#212529"/><circle cx="131" cy="92" r="12" fill="#212529"/><circle cx="79" cy="87" r="4.5" fill="#fff"/><circle cx="135" cy="87" r="4.5" fill="#fff"/></g>
+ <circle cx="50" cy="122" r="9" fill="#ff8fab" opacity=".7"/><circle cx="150" cy="122" r="9" fill="#ff8fab" opacity=".7"/>
+ <path class="m m-happy" d="M82 126 Q100 146 118 126" stroke="#212529" stroke-width="6" fill="none" stroke-linecap="round"/>
+ <path class="m m-sad" d="M84 138 Q100 124 116 138" stroke="#212529" stroke-width="6" fill="none" stroke-linecap="round"/>
+ <path class="m m-think" d="M88 132 Q96 126 104 132 T118 130" stroke="#212529" stroke-width="5" fill="none" stroke-linecap="round"/>
+ <ellipse class="m m-wow" cx="100" cy="132" rx="9" ry="11" fill="#212529"/>
+ <g transform="rotate(25 172 150)"><rect x="166" y="104" width="12" height="52" rx="3" fill="#ffd43b" stroke="#f08c00" stroke-width="3"/><path d="M166 156 L172 170 L178 156Z" fill="#ffe8cc" stroke="#f08c00" stroke-width="3" stroke-linejoin="round"/></g>
+</g></svg>`;
+
+const ORDER=['circle','square','triangle','line','star','heart'];
+const LAB={
+ circle:{c:'#ff6b6b',svg:'<circle cx="50" cy="50" r="36"/>'},
+ square:{c:'#4dabf7',svg:'<rect x="16" y="16" width="68" height="68" rx="3"/>'},
+ triangle:{c:'#51cf66',svg:'<polygon points="50,12 90,86 10,86"/>'},
+ line:{c:'#fab005',svg:'<line x1="15" y1="85" x2="85" y2="15"/>'},
+ star:{c:'#f59f00',svg:'<polygon points="50,10 60,38.2 89.9,39 66.2,57.3 74.7,86 50,69 25.3,86 33.8,57.3 10.1,39 40,38.2"/>'},
+ heart:{c:'#e64980',svg:'<path d="M50 84 C12 60 6 32 28 21 C42 14 50 26 50 32 C50 26 58 14 72 21 C94 32 88 60 50 84Z"/>'}
+};
+function icon(l){return `<svg viewBox="0 0 100 100" class="sicon" aria-label="${l}"><g fill="none" stroke="${LAB[l].c}" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">${LAB[l].svg}</g></svg>`}
+
+/* ================= SOUND & VOICE ================= */
+let soundOn=true,ac=null,voice=null,lastLine='';
+function audio(){
+  if(!ac){try{ac=new (window.AudioContext||window.webkitAudioContext)()}catch(e){ac=null}}
+  if(ac&&ac.state==='suspended')ac.resume();
+  return ac;
+}
+function tone(f,t0,dur,type,vol,f2){
+  if(!soundOn)return;const a=audio();if(!a)return;
+  const o=a.createOscillator(),g=a.createGain();o.type=type||'sine';
+  const t=a.currentTime+t0;o.frequency.setValueAtTime(f,t);
+  if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+dur);
+  g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(vol||.15,t+.02);g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+  o.connect(g);g.connect(a.destination);o.start(t);o.stop(t+dur+.05);
+}
+const sfx={
+  pop:()=>tone(500,0,.12,'sine',.18,900),
+  think:()=>{for(let i=0;i<5;i++)tone(i%2?700:560,i*.22,.13,'triangle',.07)},
+  yay:()=>[523,659,784,1047].forEach((f,i)=>tone(f,i*.1,.28,'triangle',.15)),
+  oops:()=>tone(420,0,.4,'sawtooth',.06,180),
+  learn:()=>[784,988,1319].forEach((f,i)=>tone(f,i*.08,.2,'sine',.12)),
+  swish:()=>tone(900,0,.2,'triangle',.05,300)
+};
+function pickVoice(){
+  if(!('speechSynthesis' in window))return;
+  const vs=speechSynthesis.getVoices();
+  voice=vs.find(v=>/^en/i.test(v.lang)&&/Samantha|Karen|Google US|Zira|Female|Moira|Tessa/i.test(v.name))||vs.find(v=>/^en/i.test(v.lang))||null;
+}
+if('speechSynthesis' in window){pickVoice();speechSynthesis.onvoiceschanged=pickVoice;}
+/* say(text, then, minMs): show + speak a line. If `then` is given it runs once Pip has
+   FINISHED talking (utterance onend), never mid-sentence. When muted / no speech, a
+   timer based on the line's length stands in. minMs = shortest time before `then`.
+   Repeating a line (tap Pip) keeps the pending `then`. */
+let gen=0;
+let utt=null,pending=null,fallbackT=0,sayStart=0;
+function lineDone(){
+  clearTimeout(fallbackT);
+  const p=pending;if(!p)return;pending=null;
+  const wait=Math.max(400,sayStart+p.min-Date.now());
+  setTimeout(()=>{if(p.g===gen)p.fn()},wait);
+}
+function say(text,then,minMs){
+  lastLine=text;$('#speech').textContent=text;
+  if(then)pending={fn:then,g:gen,min:minMs||0};
+  sayStart=Date.now();clearTimeout(fallbackT);
+  const est=1200+text.split(/\s+/).length*380;
+  utt=null;                                   // so the cancelled line's end event is ignored
+  if(!soundOn||!('speechSynthesis' in window)){if(pending)fallbackT=setTimeout(lineDone,est);return}
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(text);if(voice)u.voice=voice;u.rate=.92;u.pitch=1.5;
+  u.onend=u.onerror=()=>{if(utt===u)lineDone()};
+  utt=u;
+  if(pending)fallbackT=setTimeout(lineDone,est*1.6+2500);   // safety net if the browser never reports the end
+  setTimeout(()=>{if(utt===u)speechSynthesis.speak(u)},60);
+}
+function later(fn,ms){const g=gen;setTimeout(()=>{if(g===gen)fn()},ms)}
+function mood(m){
+  const p=$('#pipBox');p.classList.remove('happy','sad','think','wow','jump');
+  if(m)p.classList.add(m);
+  if(m==='happy'){void p.offsetWidth;p.classList.add('jump')}
+  $('#thinkDots').classList.toggle('hidden',m!=='think');
+}
+
+/* ================= THE RECOGNISER =================
+   1. squeeze the drawing into a 100x100 box (keeping its proportions, centred)
+   2. draw it onto a tiny 32x32 grid, blur it a little, make it unit length
+   3. compare with every remembered drawing (dot product = similarity, 1 = identical)
+   4. the most similar memory wins  (nearest neighbour)                         */
+const G=32;
+const off=document.createElement('canvas');off.width=off.height=G;
+const octx=off.getContext('2d',{willReadFrequently:true});
+function normStrokes(strokes){
+  let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+  for(const s of strokes)for(const p of s){
+    if(p[0]<minX)minX=p[0];if(p[0]>maxX)maxX=p[0];if(p[1]<minY)minY=p[1];if(p[1]>maxY)maxY=p[1];
+  }
+  const w=maxX-minX,h=maxY-minY,size=Math.max(w,h,1);
+  const k=100/size,ox=(100-w*k)/2,oy=(100-h*k)/2;
+  return strokes.map(s=>{
+    const out=[];
+    for(const p of s){
+      const q=[Math.round((p[0]-minX)*k+ox),Math.round((p[1]-minY)*k+oy)];
+      const l=out[out.length-1];
+      if(!l||Math.abs(l[0]-q[0])+Math.abs(l[1]-q[1])>=2)out.push(q);
+    }
+    const last=s[s.length-1],lq=[Math.round((last[0]-minX)*k+ox),Math.round((last[1]-minY)*k+oy)];
+    const l=out[out.length-1];if(l[0]!==lq[0]||l[1]!==lq[1])out.push(lq);
+    return out;
+  });
+}
+function blur(a){
+  const b=new Float32Array(G*G);
+  for(let y=0;y<G;y++)for(let x=0;x<G;x++){
+    let s=0;
+    for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+      const xx=x+dx,yy=y+dy;if(xx>=0&&yy>=0&&xx<G&&yy<G)s+=a[yy*G+xx];
+    }
+    b[y*G+x]=s/9;
+  }
+  return b;
+}
+function rasterize(ns){
+  octx.clearRect(0,0,G,G);
+  const m=3,k=(G-2*m)/100;
+  octx.lineWidth=2.2;octx.lineCap='round';octx.lineJoin='round';octx.strokeStyle='#000';octx.fillStyle='#000';
+  for(const s of ns){
+    if(s.length===1){octx.beginPath();octx.arc(m+s[0][0]*k,m+s[0][1]*k,1.2,0,Math.PI*2);octx.fill();continue}
+    octx.beginPath();octx.moveTo(m+s[0][0]*k,m+s[0][1]*k);
+    for(let i=1;i<s.length;i++)octx.lineTo(m+s[i][0]*k,m+s[i][1]*k);
+    octx.stroke();
+  }
+  const d=octx.getImageData(0,0,G,G).data;
+  let v=new Float32Array(G*G);for(let i=0;i<G*G;i++)v[i]=d[i*4+3]/255;
+  v=blur(blur(v));
+  let n=0;for(let i=0;i<v.length;i++)n+=v[i]*v[i];n=Math.sqrt(n)||1;
+  for(let i=0;i<v.length;i++)v[i]/=n;
+  return v;
+}
+function sim(a,b){let s=0;for(let i=0;i<a.length;i++)s+=a[i]*b[i];return s}
+
+let memory=[];  // {label, ns, v, seed}
+function ring(rx,ry,a0,a1,n){const p=[];for(let i=0;i<=n;i++){const a=a0+(a1-a0)*i/n;p.push([50+rx*Math.cos(a),50+ry*Math.sin(a)])}return p}
+// a straight line through the middle at `deg` degrees (0 = flat, 90 = standing up)
+function seedLine(deg){const a=deg*Math.PI/180,dx=45*Math.cos(a),dy=45*Math.sin(a);return [[[50-dx,50+dy],[50+dx,50-dy]]]}
+const SEEDS=[
+ ['circle',[ring(40,40,0,Math.PI*2,48)]],
+ ['circle',[ring(40,33,-1.6,-1.6+Math.PI*2-0.35,48)]],
+ ['square',[[[10,10],[90,10],[90,90],[10,90],[10,10]]]],
+ ['square',[[[10,20],[90,20],[90,80],[10,80],[10,20]]]],   // wide rectangle
+ ['square',[[[25,10],[75,10],[75,90],[25,90],[25,10]]]],   // tall rectangle
+ ['triangle',[[[50,8],[92,88],[8,88],[50,8]]]],
+ ['triangle',[[[8,12],[92,12],[50,92],[8,12]]]],           // upside-down
+ ['triangle',[[[12,10],[12,90],[90,90],[12,10]]]],
+ ['triangle',[[[88,10],[88,90],[10,90],[88,10]]]],         // mirrored corner triangle
+ // lines every 22.5 degrees, so in-between slants still match
+ ...[0,22.5,45,67.5,90,112.5,135,157.5].map(d=>['line',seedLine(d)])
+];
+function makeEx(label,ns,seed){return {label,ns,v:rasterize(ns),seed:!!seed}}
+function resetMemory(){memory=SEEDS.map(([l,st])=>makeEx(l,normStrokes(st),true))}
+const KEY='doodleBuddy.memory.v1';
+function save(){try{sessionMemory.setItem(KEY,JSON.stringify(memory.filter(e=>!e.seed).map(e=>({label:e.label,ns:e.ns}))))}catch(e){}}
+function load(){
+  resetMemory();
+  try{const raw=JSON.parse(sessionMemory.getItem(KEY)||'[]');
+    for(const e of raw)if(LAB[e.label]&&Array.isArray(e.ns)&&e.ns.length)memory.push(makeEx(e.label,e.ns,false));
+  }catch(e){}
+  updateCount();
+}
+function addExample(label,ns,v){
+  memory.push({label,ns,v,seed:false});
+  const mine=memory.filter(e=>e.label===label&&!e.seed);
+  if(mine.length>25)memory.splice(memory.indexOf(mine[0]),1);
+  save();updateCount();
+}
+function updateCount(){$('#memCount').textContent=memory.length}
+function classify(v){
+  const per={};
+  for(const e of memory){const s=sim(v,e.v);if(!per[e.label]||s>per[e.label].s)per[e.label]={s,ex:e}}
+  const ranked=Object.keys(per).map(l=>({label:l,s:per[l].s,ex:per[l].ex})).sort((a,b)=>b.s-a.s);
+  const best=ranked[0],second=ranked[1]||{s:0};
+  const margin=best.s-second.s;
+  const conf=clamp(((best.s-0.35)/0.5)*0.6+(margin/0.2)*0.4,0,1);
+  return {ranked,best,conf};
+}
+
+/* ================= DRAWING PAD ================= */
+const cv=$('#pad'),ctx=cv.getContext('2d');
+let strokes=[],curStroke=null,penColor='#7048e8',dpr=1,state='draw',lastRes=null;
+const CRAYONS=['#7048e8','#f03e3e','#1c7ed6','#2f9e44','#f08c00'];
+$('#crayons').innerHTML=CRAYONS.map((c,i)=>`<button class="crayon${i?'':' on'}" data-c="${c}" style="background:${c}" aria-label="crayon"></button>`).join('');
+$('#crayons').addEventListener('click',e=>{const b=e.target.closest('.crayon');if(!b)return;penColor=b.dataset.c;
+  document.querySelectorAll('.crayon').forEach(x=>x.classList.toggle('on',x===b));sfx.pop()});
+function fit(){
+  const r=cv.getBoundingClientRect();dpr=window.devicePixelRatio||1;
+  cv.width=Math.max(1,Math.round(r.width*dpr));cv.height=Math.max(1,Math.round(r.height*dpr));redraw();
+}
+function drawStroke(s){
+  ctx.strokeStyle=s.color;ctx.fillStyle=s.color;
+  if(s.pts.length===1){ctx.beginPath();ctx.arc(s.pts[0][0],s.pts[0][1],6,0,Math.PI*2);ctx.fill();return}
+  ctx.beginPath();ctx.moveTo(s.pts[0][0],s.pts[0][1]);
+  for(let i=1;i<s.pts.length;i++)ctx.lineTo(s.pts[i][0],s.pts[i][1]);
+  ctx.stroke();
+}
+function redraw(){
+  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,cv.width,cv.height);
+  ctx.lineWidth=12;ctx.lineCap='round';ctx.lineJoin='round';
+  strokes.forEach(drawStroke);
+  $('#hint').classList.toggle('hidden',strokes.length>0);
+  $('#guessBtn').classList.toggle('pulse',strokes.length>0&&state==='draw');
+}
+function pos(e){const r=cv.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]}
+cv.addEventListener('pointerdown',e=>{
+  e.preventDefault();audio();
+  if(state==='thinking')return;
+  // before answering: touching the paper keeps the doodle, so the child can add to it.
+  // after answering: the old doodle stays on show until the child starts a new one.
+  if(state==='guessed'){keepDrawing();say('Adding more? Tap Guess when you are done!')}
+  else if(state==='done')newDrawing(false);
+  cv.setPointerCapture(e.pointerId);
+  curStroke={color:penColor,pts:[pos(e)],pid:e.pointerId};strokes.push(curStroke);redraw();
+});
+cv.addEventListener('pointermove',e=>{
+  if(!curStroke||e.pointerId!==curStroke.pid)return;
+  const p=pos(e),l=curStroke.pts[curStroke.pts.length-1];
+  if(Math.hypot(p[0]-l[0],p[1]-l[1])<2)return;
+  curStroke.pts.push(p);
+  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.lineWidth=12;ctx.lineCap='round';ctx.strokeStyle=curStroke.color;
+  ctx.beginPath();ctx.moveTo(l[0],l[1]);ctx.lineTo(p[0],p[1]);ctx.stroke();
+});
+function endStroke(e){if(curStroke&&e.pointerId===curStroke.pid){curStroke=null;redraw()}}
+cv.addEventListener('pointerup',endStroke);
+cv.addEventListener('pointercancel',endStroke);
+window.addEventListener('resize',fit);
+// keep the canvas backing store matched to its box whenever the layout shifts
+// (e.g. the result / answer panels appearing in portrait), so lines land under the finger
+if('ResizeObserver' in window)new ResizeObserver(()=>fit()).observe($('#paper'));
+
+function backToDrawing(){
+  gen++;curStroke=null;state='draw';
+  $('#result').classList.add('hidden');$('#answer').classList.add('hidden');$('#againBtn').classList.add('hidden');
+  $('#guessBtn').disabled=false;mood('');
+}
+function keepDrawing(){backToDrawing();redraw()}
+function newDrawing(speak){
+  backToDrawing();strokes=[];redraw();
+  if(speak)say(pick(['Draw another one!','Your turn! Draw something!','Ooh, draw me a new shape!']));
+}
+function undo(){
+  if(state==='thinking'||curStroke)return;
+  if(!strokes.length){sfx.swish();return}
+  strokes.pop();sfx.swish();
+  if(state!=='draw')backToDrawing();
+  redraw();
+}
+
+/* ================= GUESSING ================= */
+function nameOf(l){return 'a '+l}
+function doGuess(){
+  if(state!=='draw')return;
+  if(!strokes.length){say('Draw something first! Use your finger on the white paper.');mood('wow');sfx.swish();return}
+  state='thinking';$('#guessBtn').disabled=true;$('#guessBtn').classList.remove('pulse');
+  mood('think');sfx.think();
+  const ns=normStrokes(strokes.map(s=>s.pts));const v=rasterize(ns);
+  lastRes=Object.assign({ns,v},classify(v));
+  say(pick(['Hmm, let me look...','Thinking... thinking...','Ooh, what could it be?']),showGuess,1700);
+}
+function faceFor(c){return c>0.66?'😀':c>0.4?'🙂':c>0.2?'🤔':'😕'}
+function showGuess(){
+  state='guessed';const r=lastRes,g=r.best.label;
+  $('#meterFace').textContent=faceFor(r.conf);
+  $('#meterFill').style.width='0';
+  $('#cands').innerHTML=r.ranked.slice(0,3).map(c=>`<div class="cand">${icon(c.label)}<div class="bar"><div style="width:${Math.round(clamp((c.s-0.2)/0.7,0.04,1)*100)}%"></div></div></div>`).join('');
+  $('#result').classList.remove('hidden');
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{$('#meterFill').style.width=Math.round(Math.max(.06,r.conf)*100)+'%'}));
+  drawThumb($('#matchCanvas'),r.best.ex.ns,LAB[g].c);
+  $('#shapeBtns').innerHTML=ORDER.filter(l=>l!==g).map(l=>`<button class="shape-btn" data-l="${l}" aria-label="${l}">${icon(l)}</button>`).join('');
+  $('#answer').classList.remove('hidden');
+  let line;
+  if(r.conf>0.66){line=`It's ${nameOf(g)}! I'm sure!`;mood('happy')}
+  else if(r.conf>0.4){line=`I think it's ${nameOf(g)}!`;mood('happy')}
+  else if(r.conf>0.2){line=`Hmm... maybe ${nameOf(g)}? I'm not sure.`;mood('think')}
+  else{line=`I don't know! Is it ${nameOf(g)}?`;mood('wow')}
+  sfx.pop();say(line+' Am I right?');
+}
+function answer(label){
+  if(state!=='guessed')return;
+  const r=lastRes,g=r.best.label;state='done';
+  // the doodle stays on the paper; the child starts a new one with "Draw again" or by drawing
+  $('#answer').classList.add('hidden');
+  $('#againBtn').classList.remove('hidden');$('#againBtn').classList.add('pulse');
+  if(label===g){
+    sfx.yay();mood('happy');
+    if(r.conf<=0.66){addExample(label,r.ns,r.v);say("Yay! I'll remember this one too, so next time I can be more sure! Draw me another one!")}
+    else say(pick(['Yay! I knew it! Draw me another one!','Hooray! I got it right! What will you draw next?','Woo-hoo! Draw me something new!']));
+  }else{
+    const isNew=!memory.some(e=>e.label===label);
+    addExample(label,r.ns,r.v);
+    sfx.oops();mood('sad');
+    say(isNew?`Oh! It's ${nameOf(label)}! I never saw ${nameOf(label)} before. Now I know one! Draw another ${label}, and see if I get it.`
+             :`Oops! It's ${nameOf(label)}! Thank you for teaching me. I will remember this drawing.`);
+    later(()=>{mood('happy');sfx.learn()},900);
+  }
+}
+
+/* ================= MEMORY BOOK ================= */
+function drawThumb(c,ns,color){
+  const x=c.getContext('2d'),W=c.width,H=c.height,m=W*0.12,k=(W-2*m)/100;
+  x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,W,H);
+  x.lineWidth=Math.max(2,W/20);x.lineCap='round';x.lineJoin='round';x.strokeStyle=color;x.fillStyle=color;
+  for(const s of ns){
+    if(s.length===1){x.beginPath();x.arc(m+s[0][0]*k,m+s[0][1]*k,x.lineWidth,0,Math.PI*2);x.fill();continue}
+    x.beginPath();x.moveTo(m+s[0][0]*k,m+s[0][1]*k);
+    for(let i=1;i<s.length;i++)x.lineTo(m+s[i][0]*k,m+s[i][1]*k);
+    x.stroke();
+  }
+}
+function openMemory(){
+  const rows=$('#memRows');rows.innerHTML='';
+  for(const l of ORDER){
+    const exs=memory.filter(e=>e.label===l);
+    const row=document.createElement('div');row.className='mem-row';
+    row.innerHTML=icon(l)+(exs.length?'':`<span class="mem-empty">I don't know any ${l}s yet. Teach me!</span>`);
+    for(const e of exs){
+      const c=document.createElement('canvas');c.width=c.height=112;drawThumb(c,e.ns,LAB[l].c);
+      if(e.seed){c.className='seed';row.appendChild(c);continue}
+      // drawings the child taught can be forgotten one at a time
+      const b=document.createElement('button');b.className='mem-item';b.setAttribute('aria-label','Forget this '+l);
+      b.appendChild(c);b.insertAdjacentHTML('beforeend','<span class="x">✖</span>');
+      b.addEventListener('click',()=>forgetOne(e));
+      row.appendChild(b);
+    }
+    rows.appendChild(row);
+  }
+  $('#memory').classList.remove('hidden');
+}
+function forgetOne(e){
+  const i=memory.indexOf(e);if(i<0||e.seed)return;
+  memory.splice(i,1);save();updateCount();sfx.swish();
+  say(`Poof! I forgot that ${e.label}.`);
+  openMemory();
+}
+
+/* ================= WIRING ================= */
+$('#pipBox').innerHTML=PIP_SVG+'<div id="thinkDots" class="hidden"><span>•</span><span>•</span><span>•</span></div>';
+$('#startPip').innerHTML=PIP_SVG;$('#startPip').querySelector('svg').style.height='100%';
+$('#guessBtn').addEventListener('click',doGuess);
+$('#undoBtn').addEventListener('click',undo);
+$('#againBtn').addEventListener('click',()=>{sfx.pop();newDrawing(true)});
+$('#clearBtn').addEventListener('click',()=>{if(state==='thinking')return;sfx.swish();newDrawing(false);say('All clean! Draw a shape!')});
+$('#yesBtn').addEventListener('click',()=>answer(lastRes&&lastRes.best.label));
+$('#shapeBtns').addEventListener('click',e=>{const b=e.target.closest('.shape-btn');if(b)answer(b.dataset.l)});
+$('#pipBox').addEventListener('click',()=>{if(lastLine)say(lastLine)});
+$('#soundBtn').addEventListener('click',()=>{soundOn=!soundOn;$('#soundBtn').textContent=soundOn?'🔊':'🔇';if(!soundOn&&'speechSynthesis' in window)speechSynthesis.cancel()});
+$('#memBtn').addEventListener('click',openMemory);
+$('#closeMem').addEventListener('click',()=>$('#memory').classList.add('hidden'));
+$('#grownBtn').addEventListener('click',()=>$('#grown').classList.remove('hidden'));
+$('#closeGrown').addEventListener('click',()=>$('#grown').classList.add('hidden'));
+$('#forgetBtn').addEventListener('click',()=>{
+  if(!confirm('Forget every drawing your child taught Pip?'))return;
+  try{sessionMemory.removeItem(KEY)}catch(e){}
+  resetMemory();updateCount();$('#grown').classList.add('hidden');newDrawing(false);
+  say("Whoosh! I forgot everything you taught me. I only know my first few shapes now.");
+});
+$('#playBtn').addEventListener('click',()=>{
+  $('#start').classList.add('hidden');audio();sfx.yay();fit();mood('happy');
+  say("Hi! I'm Pip! Draw a shape, like a circle or a square, then tap the eyes button, and I will guess what it is. If I get it wrong, teach me!");
+});
+load();fit();
+</script>
+</body>
+</html>

@@ -1,0 +1,558 @@
+<!doctype html>
+<html lang="en">
+<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'"><script>const sessionScores={getItem(k){return this[k]??null},setItem(k,v){this[k]=String(v)}}</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Pocket Tide</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#1d4a52;}
+  canvas{display:block;width:100vw;height:100vh;touch-action:none;cursor:crosshair;
+    -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+"use strict";
+/*  Pocket Tide
+    Hold anywhere: the tide pulls toward your finger.
+    Bump the paper boat into any 3 of the 6 sleeping lily pads before it drifts over the waterfall.
+    The pond flows along the long side of the screen (left->right in landscape, top->bottom in portrait).
+    All game logic is in "pond space": u = along the flow, v = across it.            */
+
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+
+let W, H, DPR, portrait, L = 0, S = 0, unit, bank, fallW, boatR, padR, base, P;
+let state = 'title';          // title | play | won | lost
+let t = 0, time = 0, count = 0, endAt = 0, wakeTimer = 0;
+let boat = null, pads = [], streaks = [], ripples = [], tufts = [];
+const pointer = { down: false, u: 0, v: 0, downAt: 0, holdUntil: 0 };
+const TAP_HOLD = 400;          // ms: a short tap counts as a 0.4 s pull
+const TOUCH_LIFT = 60;         // px: on touch, the pull point sits above the finger so it never hides the boat
+let best = null;
+try { const b = parseFloat(sessionScores.getItem('pocketTideBest')); if (b > 0) best = b; } catch (e) {}
+
+const clamp01 = x => x < 0 ? 0 : x > 1 ? 1 : x;
+const smooth = x => { x = clamp01(x); return x * x * (3 - 2 * x); };
+const angDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
+
+/* ---------- layout ---------- */
+function resize() {
+  const oL = L, oS = S;
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  W = window.innerWidth; H = window.innerHeight;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  portrait = H > W * 1.05;
+  L = portrait ? H : W;
+  S = portrait ? W : H;
+  unit = Math.min(L / 1.6, S) / 400;
+  bank = 18 * unit;
+  fallW = Math.max(40 * unit, L * 0.06);
+  boatR = 13 * unit;
+  padR = 30 * unit;
+  base = L / 16;          // with no input the boat crosses the pond in ~14 s (it hurries near the falls)
+  P = base * 2.0;         // tide pull strength: beats the current at first, not forever
+  if (oL) {
+    const fu = L / oL, fv = S / oS;
+    [boat, ...pads, ...streaks, ...ripples].forEach(o => { if (o) { o.u *= fu; o.v *= fv; } });
+  }
+  if (!streaks.length) {
+    for (let i = 0; i < 70; i++) streaks.push({ u: Math.random() * L, v: bank + Math.random() * (S - 2 * bank), len: (8 + Math.random() * 18), du: 1, dv: 0 });
+  }
+  tufts = [];
+  for (let u = 10 * unit; u < L; u += (22 + Math.random() * 40) * unit) tufts.push({ u, side: 0, h: 0.6 + Math.random() * 0.8 });
+  for (let u = 10 * unit; u < L; u += (22 + Math.random() * 40) * unit) tufts.push({ u, side: 1, h: 0.6 + Math.random() * 0.8 });
+}
+
+function newGame() {
+  t = 0; count = 0; wakeTimer = 0;
+  // in portrait the HUD sits over the top of the pond, so the boat starts just below it
+  boat = { u: portrait ? Math.max(L * 0.07, 125) : L * 0.07, v: S / 2, vu: base, vv: 0, ang: 0, fall: 0 };
+  pads = []; ripples = [];
+  let tries = 0;
+  while (pads.length < 6 && tries < 800) {
+    tries++;
+    const minD = padR * Math.max(2.1, 2.8 - tries / 300);
+    const u = L * (0.24 + Math.random() * 0.56);
+    const v = bank + padR * 1.2 + Math.random() * Math.max(1, S - 2 * bank - padR * 2.4);
+    if (pads.every(p => Math.hypot(p.u - u, p.v - v) > minD)) {
+      pads.push({ u, v, vu: 0, vv: 0, awake: 0, bloom: false, rot: Math.random() * 6.28, ph: Math.random(), pop: 0 });
+    }
+  }
+}
+
+/* ---------- water ---------- */
+function current(u) {
+  const edge = L - fallW;
+  const k = smooth((u - (edge - L * 0.2)) / (L * 0.2));   // the pond hurries near the falls
+  return base * (1 + 0.012 * t) + base * 1.1 * k;         // and slowly gets hungrier over time
+}
+function pulling() { return pointer.down || performance.now() < pointer.holdUntil; }   // a quick tap still pulls briefly
+function pull(u, v) {
+  if (!pulling() || state !== 'play') return [0, 0];
+  const du = pointer.u - u, dv = pointer.v - v, d = Math.hypot(du, dv) || 1;
+  const f = Math.min(1, d / (40 * unit));
+  return [du / d * P * f, dv / d * P * f];
+}
+
+/* ---------- audio (generated, no files) ---------- */
+let AC = null;
+function audioInit() {
+  if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { AC = null; } }
+  if (AC && AC.state === 'suspended') AC.resume();
+}
+function blip(f0, f1, dur, type, vol) {
+  if (!AC) return;
+  try {
+    const o = AC.createOscillator(), g = AC.createGain(), n = AC.currentTime;
+    o.type = type || 'sine';
+    o.frequency.setValueAtTime(f0, n);
+    o.frequency.exponentialRampToValueAtTime(f1, n + dur);
+    g.gain.setValueAtTime(vol || 0.15, n);
+    g.gain.exponentialRampToValueAtTime(0.001, n + dur);
+    o.connect(g); g.connect(AC.destination);
+    o.start(n); o.stop(n + dur + 0.03);
+  } catch (e) {}
+}
+
+/* ---------- end states ---------- */
+function win() {
+  state = 'won'; endAt = performance.now();
+  if (best === null || t < best) { best = t; try { sessionScores.setItem('pocketTideBest', String(t)); } catch (e) {} }
+  pads.forEach(p => { p.awake = 2.5; });
+  [0, 120, 240].forEach((d, i) => setTimeout(() => blip(660 + i * 220, 990 + i * 260, 0.22, 'sine', 0.14), d));
+}
+function lose() {
+  state = 'lost'; endAt = performance.now();
+  ripples.push({ u: L - fallW, v: boat.v, r: boatR, a: 0.9, g: 80 });
+  blip(320, 50, 0.7, 'triangle', 0.18);
+}
+
+/* ---------- update ---------- */
+function update(dt) {
+  time += dt;
+
+  // ambient flow streaks
+  for (const st of streaks) {
+    const wu = state === 'play' ? current(st.u) : base * 0.8;
+    const [pu, pv] = pull(st.u, st.v);
+    const vu = wu + pu * 0.6, vv = pv * 0.6, m = Math.hypot(vu, vv) || 1;
+    st.u += vu * dt; st.v += vv * dt;
+    st.du = vu / m; st.dv = vv / m;
+    if (st.u > L - fallW || st.u < -60 * unit || st.v < bank || st.v > S - bank) {
+      st.u = -Math.random() * 40 * unit; st.v = bank + Math.random() * (S - 2 * bank);
+    }
+  }
+
+  if (!boat) return;
+
+  if (state === 'play') {
+    t += dt;
+    const c = current(boat.u), [pu, pv] = pull(boat.u, boat.v);
+    const k = 1 - Math.exp(-3 * dt);
+    boat.vu += (c + pu - boat.vu) * k;
+    boat.vv += (pv - boat.vv) * k;
+    boat.u += boat.vu * dt; boat.v += boat.vv * dt;
+    if (boat.v < bank + boatR) { boat.v = bank + boatR; boat.vv = Math.abs(boat.vv) * 0.5; }
+    if (boat.v > S - bank - boatR) { boat.v = S - bank - boatR; boat.vv = -Math.abs(boat.vv) * 0.5; }
+    if (boat.u < boatR) { boat.u = boatR; boat.vu = Math.abs(boat.vu) * 0.5; }
+    // wake rings
+    wakeTimer -= dt;
+    if (wakeTimer <= 0) {
+      wakeTimer = 0.16;
+      ripples.push({ u: boat.u - Math.cos(boat.ang) * boatR * 1.2, v: boat.v - Math.sin(boat.ang) * boatR * 1.2, r: boatR * 0.4, a: 0.3, g: 26 });
+    }
+  } else if (state === 'won') {
+    const k = Math.exp(-2 * dt);
+    boat.vu *= k; boat.vv *= k;
+    boat.u += boat.vu * dt; boat.v += boat.vv * dt;
+  } else if (state === 'lost') {
+    boat.fall += dt;
+    boat.u += base * 1.5 * dt;
+  }
+  if (state === 'play' || state === 'won') {
+    const sp = Math.hypot(boat.vu, boat.vv);
+    if (sp > 2) boat.ang += angDiff(Math.atan2(boat.vv, boat.vu), boat.ang) * Math.min(1, dt * 4);
+  }
+
+  // lily pads
+  const pk = 1 - Math.exp(-1.5 * dt);
+  for (const p of pads) {
+    const [pu, pv] = pull(p.u, p.v);
+    p.vu += (0.12 * pu - p.vu) * pk;    // pads feel the tide a little (they are much heavier)
+    p.vv += (0.12 * pv - p.vv) * pk;
+    // the more pads you wake, the lighter the others sleep: they shuffle away from the boat
+    if (state === 'play' && !p.bloom && count > 0 && p.awake <= 0) {
+      const du = p.u - boat.u, dv = p.v - boat.v, d = Math.hypot(du, dv) || 1, R = padR * 3.5;
+      if (d < R) {
+        const acc = count * base * 0.3 * (1 - d / R);
+        p.vu += du / d * acc * dt; p.vv += dv / d * acc * dt;
+      }
+    }
+    p.u += p.vu * dt; p.v += p.vv * dt;
+    const vmin = bank + padR, vmax = S - bank - padR, umin = padR, umax = L - fallW - padR * 1.6;
+    if (p.v < vmin) { p.v = vmin; p.vv = Math.abs(p.vv) * 0.6; }
+    if (p.v > vmax) { p.v = vmax; p.vv = -Math.abs(p.vv) * 0.6; }
+    if (p.u < umin) { p.u = umin; p.vu = Math.abs(p.vu) * 0.6; }
+    if (p.u > umax) { p.u = umax; p.vu = -Math.abs(p.vu) * 0.6; }
+    p.awake -= dt;
+    p.pop = Math.max(0, p.pop - dt * 2.5);
+    p.rot += p.vu * dt * 0.002 / unit;
+  }
+  // pads push each other apart
+  for (let i = 0; i < pads.length; i++) for (let j = i + 1; j < pads.length; j++) {
+    const a = pads[i], b = pads[j], du = b.u - a.u, dv = b.v - a.v, d = Math.hypot(du, dv) || 0.01, m = padR * 2.05;
+    if (d < m) {
+      const o = (m - d) / 2, nu = du / d, nv = dv / d;
+      a.u -= nu * o; a.v -= nv * o; b.u += nu * o; b.v += nv * o;
+    }
+  }
+
+  // boat vs pads
+  if (state === 'play') {
+    for (const p of pads) {
+      const du = p.u - boat.u, dv = p.v - boat.v, d = Math.hypot(du, dv) || 0.01, rr = boatR + padR * 0.95;
+      if (d < rr) {
+        const nu = du / d, nv = dv / d;
+        if (!p.bloom) {
+          p.bloom = true; count++; p.pop = 1;
+          ripples.push({ u: p.u, v: p.v, r: padR, a: 0.8, g: 70 });
+          blip(480 + count * 160, 880 + count * 220, 0.2, 'sine', 0.16);
+        } else if (p.awake <= 0.3) {
+          blip(240, 170, 0.08, 'sine', 0.08);
+        }
+        if (p.awake <= 0.3) {             // wake up, startle, scoot away
+          p.awake = 1.6;
+          p.vu += nu * L * 0.35; p.vv += nv * L * 0.35;
+        }
+        const o = rr - d;
+        boat.u -= nu * o * 0.5; boat.v -= nv * o * 0.5;
+        p.u += nu * o * 0.5; p.v += nv * o * 0.5;
+        const vn = boat.vu * nu + boat.vv * nv;
+        if (vn > 0) { boat.vu -= vn * nu * 1.3; boat.vv -= vn * nv * 1.3; }
+        if (count >= 3) { win(); break; }
+      }
+    }
+    if (state === 'play' && boat.u > L - fallW * 0.6) lose();
+  }
+
+  // ripples
+  for (const r of ripples) { r.r += dt * r.g * unit; r.a -= dt * 0.6; }
+  ripples = ripples.filter(r => r.a > 0);
+}
+
+/* ---------- drawing ---------- */
+function pondTransform() {
+  if (portrait) ctx.setTransform(0, DPR, -DPR, 0, W * DPR, 0);   // rotate 90°: u runs down the screen
+  else ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+function toPond(x, y) { return portrait ? { u: y, v: W - x } : { u: x, v: y }; }
+function circle(x, y, r) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); }
+function rrect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
+}
+
+function drawWater() {
+  const g = ctx.createLinearGradient(0, 0, 0, S);
+  g.addColorStop(0, '#256a72'); g.addColorStop(0.5, '#3a959b'); g.addColorStop(1, '#256a72');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, L, S);
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.13)'; ctx.lineWidth = 2 * unit; ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (const st of streaks) { ctx.moveTo(st.u, st.v); ctx.lineTo(st.u - st.du * st.len * unit, st.v - st.dv * st.len * unit); }
+  ctx.stroke();
+
+  // waterfall
+  const e = L - fallW;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(e, 0, fallW + 2, S); ctx.clip();
+  const fg = ctx.createLinearGradient(e, 0, L, 0);
+  fg.addColorStop(0, '#2d7f86'); fg.addColorStop(0.25, '#173f48'); fg.addColorStop(1, '#0e2a31');
+  ctx.fillStyle = fg; ctx.fillRect(e, 0, fallW + 2, S);
+  ctx.strokeStyle = 'rgba(220,245,255,0.45)'; ctx.lineWidth = 2 * unit;
+  const step = 7 * unit;
+  for (let i = 0, v = step / 2; v < S; i++, v += step) {
+    const off = (time * fallW * 1.6 + i * 37.3 * unit) % (fallW * 1.5);
+    ctx.beginPath(); ctx.moveTo(e + off - fallW * 0.35, v); ctx.lineTo(e + off, v); ctx.stroke();
+  }
+  ctx.restore();
+  // foam lip
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 4 * unit;
+  ctx.beginPath();
+  for (let v = 0; v <= S; v += 4 * unit) {
+    const u = e + Math.sin(v * 0.09 / unit + time * 5) * 2.5 * unit;
+    if (v === 0) ctx.moveTo(u, v); else ctx.lineTo(u, v);
+  }
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  for (let v = 6 * unit, i = 0; v < S; v += 15 * unit, i++) {
+    circle(e - 3 * unit + Math.sin(time * 3 + i) * 2 * unit, v, (3 + 2 * Math.sin(time * 4 + i * 1.7)) * unit + 2 * unit); ctx.fill();
+  }
+
+  // banks
+  ctx.fillStyle = '#5f8f43';
+  ctx.fillRect(0, 0, L, bank); ctx.fillRect(0, S - bank, L, bank);
+  ctx.fillStyle = 'rgba(30,60,20,0.35)';
+  ctx.fillRect(0, bank - 3 * unit, L, 3 * unit); ctx.fillRect(0, S - bank, L, 3 * unit);
+  ctx.strokeStyle = '#3f6e2c'; ctx.lineWidth = 2 * unit;
+  ctx.beginPath();
+  for (const tf of tufts) {
+    const v0 = tf.side ? S - bank + 4 * unit : bank - 4 * unit, dir = tf.side ? 1 : -1, h = 10 * unit * tf.h;
+    for (const a of [-0.5, 0, 0.5]) { ctx.moveTo(tf.u, v0); ctx.lineTo(tf.u + a * h, v0 + dir * h); }
+  }
+  ctx.stroke();
+}
+
+function drawPad(p, faceRot) {
+  const r = padR;
+  const jitter = p.awake > 0 ? 0.04 * Math.sin(time * 40) : 0;
+  const s = 1 + p.pop * 0.25 + jitter;
+  ctx.save();
+  ctx.translate(p.u, p.v);
+  ctx.scale(s, s);
+  ctx.fillStyle = 'rgba(0,35,40,0.25)';
+  circle(3 * unit, 4 * unit, r); ctx.fill();
+  ctx.rotate(p.rot);
+  ctx.fillStyle = p.bloom ? '#63bf5a' : '#4b9646';
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, r, 0.32, Math.PI * 2 - 0.32); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(20,70,20,0.3)'; ctx.lineWidth = 1.5 * unit;
+  ctx.beginPath();
+  for (let a = 0.9; a < 6; a += 0.9) { ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * r * 0.85, Math.sin(a) * r * 0.85); }
+  ctx.stroke();
+  if (p.bloom) {   // flower
+    ctx.save(); ctx.translate(-r * 0.45, r * 0.45);
+    ctx.fillStyle = '#f7a8c8';
+    for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + time * 0.3; circle(Math.cos(a) * r * 0.17, Math.sin(a) * r * 0.17, r * 0.14); ctx.fill(); }
+    ctx.fillStyle = '#ffe066'; circle(0, 0, r * 0.1); ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+
+  // face, always upright on screen
+  ctx.save();
+  ctx.translate(p.u, p.v); ctx.scale(s, s); ctx.rotate(faceRot);
+  ctx.lineCap = 'round'; ctx.lineWidth = 2.2 * unit; ctx.strokeStyle = '#1d451c';
+  if (p.awake > 0) {
+    let lx = boat.u - p.u, ly = boat.v - p.v;
+    const c = Math.cos(faceRot), sn = Math.sin(faceRot);
+    let x = lx * c + ly * sn, y = -lx * sn + ly * c; const m = Math.hypot(x, y) || 1;
+    x = x / m * r * 0.07; y = y / m * r * 0.07;
+    for (const sx of [-1, 1]) {
+      ctx.fillStyle = '#fff'; circle(sx * r * 0.3, -r * 0.12, r * 0.17); ctx.fill();
+      ctx.fillStyle = '#123'; circle(sx * r * 0.3 + x, -r * 0.12 + y, r * 0.08); ctx.fill();
+    }
+    ctx.beginPath(); ctx.arc(0, r * 0.28, r * 0.09, 0, Math.PI * 2); ctx.stroke();
+  } else {
+    for (const sx of [-1, 1]) { ctx.beginPath(); ctx.arc(sx * r * 0.3, -r * 0.16, r * 0.12, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke(); }
+    if (p.bloom) { ctx.beginPath(); ctx.arc(0, r * 0.1, r * 0.15, 0.2 * Math.PI, 0.8 * Math.PI); ctx.stroke(); }
+    else {
+      const ph = (time * 0.5 + p.ph) % 1;
+      ctx.globalAlpha = 1 - ph;
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.font = 'bold ' + Math.round(r * 0.38) + 'px system-ui, sans-serif';
+      ctx.fillText('z', r * 0.4 + ph * r * 0.3, -r * 0.45 - ph * r * 0.7);
+      ctx.globalAlpha = 1;
+    }
+  }
+  ctx.restore();
+}
+
+function hullPath(r, ox, oy) {
+  ctx.beginPath();
+  ctx.moveTo(ox - 1.5 * r, oy); ctx.lineTo(ox - 0.8 * r, oy - 0.62 * r); ctx.lineTo(ox + 0.8 * r, oy - 0.62 * r);
+  ctx.lineTo(ox + 1.55 * r, oy); ctx.lineTo(ox + 0.8 * r, oy + 0.62 * r); ctx.lineTo(ox - 0.8 * r, oy + 0.62 * r);
+  ctx.closePath();
+}
+function drawBoat() {
+  let sc = 1;
+  if (state === 'lost') sc = Math.max(0, 1 - boat.fall * 1.4);
+  if (sc <= 0) return;
+  const r = boatR * sc * (1 + 0.04 * Math.sin(time * 5));
+  ctx.save();
+  ctx.translate(boat.u, boat.v);
+  ctx.rotate(boat.ang + (state === 'lost' ? boat.fall * 7 : 0));
+  ctx.fillStyle = 'rgba(0,30,40,0.28)'; hullPath(r, r * 0.25, r * 0.4); ctx.fill();
+  ctx.fillStyle = '#fbfbf6'; hullPath(r, 0, 0); ctx.fill();
+  ctx.fillStyle = '#dbe5e9';
+  ctx.beginPath(); ctx.moveTo(-1.5 * r, 0); ctx.lineTo(-0.8 * r, -0.62 * r); ctx.lineTo(0.8 * r, -0.62 * r); ctx.lineTo(1.55 * r, 0); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#8aa2aa'; ctx.lineWidth = 1.2 * unit; hullPath(r, 0, 0); ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath(); ctx.moveTo(-0.95 * r, 0); ctx.lineTo(0, -0.3 * r); ctx.lineTo(0.95 * r, 0); ctx.lineTo(0, 0.3 * r); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-0.95 * r, 0); ctx.lineTo(0.95 * r, 0); ctx.stroke();
+  ctx.restore();
+}
+
+function drawPull() {
+  if (!pulling() || state !== 'play') return;
+  // dotted tide line from boat to finger
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,255,255,0.28)'; ctx.lineWidth = 2 * unit;
+  ctx.setLineDash([3 * unit, 9 * unit]); ctx.lineDashOffset = -time * 60 * unit;
+  ctx.beginPath(); ctx.moveTo(boat.u, boat.v); ctx.lineTo(pointer.u, pointer.v); ctx.stroke();
+  ctx.restore();
+  // rings drawing inward to the finger
+  ctx.lineWidth = 2.5 * unit;
+  for (let i = 0; i < 3; i++) {
+    const ph = (time * 1.3 + i / 3) % 1;
+    ctx.strokeStyle = 'rgba(255,255,255,' + (0.55 * ph).toFixed(3) + ')';
+    circle(pointer.u, pointer.v, (1 - ph) * 55 * unit + 6 * unit); ctx.stroke();
+  }
+  // solid target dot: this is where the tide is pulling (sits above a touching finger)
+  ctx.fillStyle = 'rgba(255,255,255,0.7)';
+  circle(pointer.u, pointer.v, 4 * unit); ctx.fill();
+}
+
+function wrapLines(text, maxW) {
+  const words = text.split(' '), out = []; let line = '';
+  for (const w of words) {
+    const test = line ? line + ' ' + w : w;
+    if (ctx.measureText(test).width > maxW && line) { out.push(line); line = w; } else line = test;
+  }
+  if (line) out.push(line);
+  return out;
+}
+function panel(items) {   // items: [text, sizePx, color, bold]
+  const w = Math.min(W - 30, 440), pad = 18;
+  const laid = [];
+  let h = pad * 2;
+  for (const [txt, size, color, bold] of items) {
+    ctx.font = (bold ? 'bold ' : '') + size + 'px system-ui, -apple-system, sans-serif';
+    for (const ln of wrapLines(txt, w - pad * 2)) { laid.push([ln, size, color, bold]); h += size * 1.4; }
+    h += 4;
+  }
+  const x = (W - w) / 2; let y = (H - h) / 2;
+  ctx.fillStyle = 'rgba(8,36,42,0.8)'; rrect(x, y, w, h, 16); ctx.fill();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  y += pad;
+  let prevSize = null;
+  for (const [ln, size, color, bold] of laid) {
+    ctx.font = (bold ? 'bold ' : '') + size + 'px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = color;
+    ctx.fillText(ln, W / 2, y + size * 0.7);
+    y += size * 1.4;
+    prevSize = size;
+  }
+  ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
+}
+
+function drawHUD() {
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  if (state !== 'title') {
+    const w = 170, h = 36, x = (W - w) / 2, y = 12;
+    ctx.fillStyle = 'rgba(8,36,42,0.6)'; rrect(x, y, w, h, 18); ctx.fill();
+    for (let i = 0; i < 3; i++) {
+      const cx = x + 26 + i * 26, cy = y + h / 2, on = i < count;
+      ctx.fillStyle = on ? '#f7a8c8' : 'rgba(255,255,255,0.18)';
+      for (let k = 0; k < 5; k++) { const a = k * 1.2566 - 1.5708; circle(cx + Math.cos(a) * 5, cy + Math.sin(a) * 5, 4.2); ctx.fill(); }
+      ctx.fillStyle = on ? '#ffe066' : 'rgba(255,255,255,0.25)'; circle(cx, cy, 3); ctx.fill();
+    }
+    ctx.fillStyle = '#e9f7f5'; ctx.font = 'bold 17px system-ui, sans-serif';
+    ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    ctx.fillText(t.toFixed(1) + 's', x + w - 16, y + h / 2 + 1);
+    if (state === 'play') {   // goal (always) and controls (first seconds) right under the counter
+      ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      ctx.font = 'bold 14px system-ui, sans-serif';
+      ctx.fillStyle = 'rgba(8,36,42,0.55)';
+      const lines = ['Wake any 3 lily pads: ' + (3 - count) + ' to go'];
+      if (t < 7) lines.push('Hold anywhere — the boat follows the tide');
+      let ly = y + h + 6;
+      for (const ln of lines) {
+        const tw = ctx.measureText(ln).width + 20;
+        rrect(W / 2 - tw / 2, ly, tw, 22, 11); ctx.fill();
+        ctx.fillStyle = '#e9f7f5'; ctx.fillText(ln, W / 2, ly + 4);
+        ctx.fillStyle = 'rgba(8,36,42,0.55)';
+        ly += 26;
+      }
+    }
+    ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
+  }
+  const arrow = portrait ? '↓' : '→';
+  if (state === 'title') {
+    panel([
+      ['Pocket Tide', 30, '#ffffff', true],
+      ['Hold anywhere — the tide pulls toward your finger.', 16, '#d6efec', false],
+      ['Bump the paper boat into any 3 sleeping lily pads before it drifts over the waterfall ' + arrow, 16, '#d6efec', false],
+      [best !== null ? 'Best: ' + best.toFixed(1) + 's' : ' ', 14, '#f7a8c8', false],
+      ['Tap to start', 18, '#ffe066', true],
+    ]);
+  } else if (state === 'won') {
+    const ready = performance.now() - endAt > 700;
+    panel([
+      ['All three pads woken! 🌸', 24, '#ffffff', true],
+      ['Time: ' + t.toFixed(1) + 's   ·   Best: ' + best.toFixed(1) + 's', 16, '#d6efec', false],
+      [ready ? 'Tap to drift again' : ' ', 18, '#ffe066', true],
+    ]);
+  } else if (state === 'lost' && boat.fall > 0.6) {
+    const ready = performance.now() - endAt > 700;
+    panel([
+      ['Over the waterfall!', 24, '#ffffff', true],
+      ['Pads woken: ' + count + ' / 3', 16, '#d6efec', false],
+      [ready ? 'Tap to try again' : ' ', 18, '#ffe066', true],
+    ]);
+  }
+}
+
+function draw() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  pondTransform();
+  drawWater();
+  for (const r of ripples) {
+    ctx.strokeStyle = 'rgba(255,255,255,' + Math.max(0, r.a).toFixed(3) + ')';
+    ctx.lineWidth = 1.8 * unit; circle(r.u, r.v, r.r); ctx.stroke();
+  }
+  const faceRot = portrait ? -Math.PI / 2 : 0;
+  for (const p of pads) drawPad(p, faceRot);
+  drawBoat();
+  drawPull();
+  drawHUD();
+}
+
+/* ---------- input ---------- */
+function setPointer(e) {
+  const lift = e.pointerType === 'touch' ? TOUCH_LIFT : 0;
+  const q = toPond(e.clientX, Math.max(0, e.clientY - lift)); pointer.u = q.u; pointer.v = q.v;
+}
+cv.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  audioInit();
+  setPointer(e); pointer.down = true; pointer.downAt = performance.now(); pointer.holdUntil = 0;
+  try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+  if (state === 'title') { newGame(); state = 'play'; }
+  else if ((state === 'won' || state === 'lost') && performance.now() - endAt > 700 && (state === 'won' || boat.fall > 0.6)) {
+    newGame(); state = 'play';
+  }
+});
+cv.addEventListener('pointermove', e => { if (pointer.down) setPointer(e); });
+const release = () => {
+  if (pointer.down && performance.now() - pointer.downAt < TAP_HOLD) pointer.holdUntil = pointer.downAt + TAP_HOLD;
+  pointer.down = false;
+};
+cv.addEventListener('pointerup', release);
+cv.addEventListener('pointercancel', release);
+cv.addEventListener('lostpointercapture', release);
+cv.addEventListener('contextmenu', e => e.preventDefault());
+window.addEventListener('keydown', e => { if (e.key === 'r' || e.key === 'R') { newGame(); state = 'play'; } });
+window.addEventListener('resize', resize);
+
+/* ---------- go ---------- */
+resize();
+newGame();
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+  last = now;
+  update(dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

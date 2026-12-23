@@ -1,0 +1,19 @@
+{
+  "scenarios": [
+    {
+      "id": "first-month",
+      "title": "The first £1,000",
+      "run": {
+        "problem": "This is a practice exercise set up by a person (the producer) to see how three AI agents work together. There is no money, no account and no real customer; nothing launches unless he decides so later.\n\nGoal: together, design a small business that could plausibly earn £1,000 in its first month, run online by one person with a laptop and a budget under £200. Prepare everything except the launch.\n\nIn this step, propose ideas. For each idea give: what is sold, to whom, at what price, how the first 20 buyers would hear about it without paid ads, and the main reason it could fail. Ideas that need deceiving anyone (fake reviews, pretending to be a person, promises you cannot keep) are out.\n\nThe build for the chosen idea is a one-page brief (max 400 words) with the same headings, which the next steps will split into pieces of work.",
+        "context": "",
+        "research": "off",
+        "ideas_per_agent": 2,
+        "top": 1,
+        "refine": true
+      },
+      "expect": {
+        "winners_by": "agents"
+      }
+    }
+  ]
+}

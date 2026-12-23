@@ -1,0 +1,331 @@
+<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'"><script>const sessionMemory={getItem(k){return this[k]??null},setItem(k,v){this[k]=String(v)},removeItem(k){delete this[k]}}</script>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Feed the Sorting Bot</title>
+<style>
+:root{font:18px system-ui;color:#142e43;background:#e4f6ef}*{box-sizing:border-box}body{margin:0}main{max-width:880px;margin:auto;padding:24px}header,.controls,.bins{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}h1{font-size:clamp(2rem,6vw,3.4rem);line-height:1;margin:.45em 0;letter-spacing:-.05em}button,select{font:inherit;font-weight:750;color:inherit;background:white;border:2px solid #142e43;border-radius:16px;padding:10px 16px;min-height:48px;cursor:pointer;box-shadow:0 3px #142e43}button:disabled{opacity:.5;cursor:default}button:focus-visible,select:focus-visible,summary:focus-visible{outline:4px solid #9546ef;outline-offset:4px}.stage{background:#fff;border:2px solid;border-radius:28px;padding:16px;margin:18px 0;display:grid;grid-template-columns:1fr 1.1fr;align-items:center;text-align:center;min-height:285px}.robot{width:min(100%,180px);animation:bob 2s ease-in-out infinite}.object{width:112px;height:105px;display:block;margin:auto}.card{touch-action:none;min-width:125px;background:#fff7da}.card:active{cursor:grabbing}.card.dragging{position:relative;z-index:1;box-shadow:0 8px 15px #142e4344}.bubble{background:#edf2ff;border-radius:16px;padding:8px;margin:6px auto;max-width:260px}.bubble .object{width:55px;height:50px;display:inline-block;vertical-align:middle}.bins{flex-wrap:nowrap}.bin{flex:1;min-width:0;min-height:105px;border-radius:22px;font-size:1.16rem}.blue{background:#b3ddff}.pink{background:#ffc5e0}.highlight,.bin:hover{outline:3px dashed #142e43;outline-offset:-8px}.bin small{display:block;font-size:.8rem;margin-top:5px}.primary{background:#baf27c}.feedback{min-height:3em;margin:15px 0 4px;font-weight:750}details{margin-top:22px}summary{cursor:pointer;font-weight:750}@keyframes bob{50%{transform:translateY(-7px)}}@media(max-width:450px){main{padding:14px}.stage{padding:9px}.controls{justify-content:flex-start}.object{width:94px}.card{min-width:100px;padding:6px}}@media(prefers-reduced-motion:reduce){.robot{animation:none}}
+
+[hidden]{display:none!important}.welcome{text-align:center;padding:24px;background:#fff;border:2px solid;border-radius:24px;margin:18px 0}.welcome button{font-size:1.45rem;min-width:150px}.replay{font-size:.9rem}.face{display:none}.mood-thinking .face-thinking,.mood-oops .face-oops,.mood-happy .face-happy,.mood-ready .face-ready{display:inline}.mood-thinking{animation:wonder .45s ease-in-out infinite alternate}.mood-oops{animation:wonder .22s ease-in-out 4 alternate}.mood-happy{animation:cheer .35s ease-out 2 alternate}@keyframes wonder{from{transform:rotate(-8deg)}to{transform:rotate(8deg)}}@keyframes cheer{to{transform:translateY(-14px)}}@media(prefers-reduced-motion:reduce){.mood-thinking,.mood-oops,.mood-happy{animation:none}}
+
+.bin-items{display:flex;flex-wrap:wrap;justify-content:center;gap:2px;margin-top:6px;min-height:32px}.bin-items .object{width:34px;height:34px;margin:0}.responses{display:flex;justify-content:center;gap:12px;margin:16px 0}.responses button{font-size:1.2rem}.card.dragging{pointer-events:none}.summary{text-align:center;padding:20px}.summary strong{font-size:1.65rem}.warning{font-weight:700}.robot.mood-ready{animation:none}
+</style>
+<main>
+<header><h1>Feed the Sorting Bot</h1><button id="sound" aria-pressed="true" hidden>🔊 Sound on</button></header>
+<section class="welcome" id="welcome"><button class="primary" id="play">▶ Play</button></section>
+<div id="game" hidden>
+<div class="controls"><label>Round <select id="theme"><option>Fruit</option><option>Space</option><option>Toys</option></select></label><button id="reset">Start over</button><button class="primary" id="mode">▶ Test time</button></div>
+<section class="stage" aria-label="Sorting station">
+<div><svg class="robot character mood-ready" viewBox="0 0 170 150" aria-hidden="true"><g stroke="#142e43" stroke-width="5" stroke-linejoin="round"><path d="M85 28V11M43 115l-18 15m102-15 18 15" stroke-linecap="round"/><circle cx="85" cy="10" r="7" fill="#ffbe45"/><rect x="52" y="94" width="66" height="49" rx="18" fill="#baf27c"/><rect x="12" y="53" width="146" height="34" rx="14" fill="#ffbe45"/><rect x="25" y="27" width="120" height="79" rx="28" fill="#a5dcff"/><rect x="39" y="42" width="92" height="48" rx="19" fill="#142e43"/><circle cx="65" cy="62" r="5" fill="white" stroke="none"/><circle cx="105" cy="62" r="5" fill="white" stroke="none"/><g stroke="#baf27c" fill="none" stroke-linecap="round"><path class="face face-ready" d="M77 69q8 12 16 0"/><path class="face face-thinking" d="M79 75h13"/><path class="face face-happy" d="M73 69q12 19 24 0Z"/><circle class="face face-oops" cx="85" cy="75" r="5"/></g></g></svg><div class="bubble" id="memory">Show me an example!</div></div>
+<div><button class="card" id="card"></button><p id="prompt"></p><button class="replay" id="replay">🔊 Say it again</button></div>
+</section>
+<div class="bins"><button class="bin blue" data-bin="0">⬟ Blue bin <span class="bin-items"></span></button><button class="bin pink" data-bin="1">♥ Pink bin <span class="bin-items"></span></button></div>
+<p id="warning" class="warning" hidden>One bin is empty. Bot can only copy bins you’ve shown it.</p>
+<div class="responses" id="responses" hidden><button class="primary" id="right">👍 Right!</button><button id="oops">↪ Oops!</button></div>
+<section class="summary" id="summary" hidden><strong id="score"></strong><p><button id="again" class="primary">▶ Test again</button></p></section>
+<p class="feedback" id="feedback" role="status"></p>
+<details><summary>Grown-up note</summary><p>Let your child invent a rule, such as big things go in blue. The bot compares color, shape and size, then copies the bin of the single closest example. Try teaching it just one bin and ask what happens. In Test time, say Right if you agree or Oops to move the object to the other bin. Only corrections become examples. Test again uses fresh objects until both sets have been played. Each round starts with an empty memory.</p></details>
+</div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const rounds = {
+  Fruit: [
+    ['Red apple','#f76a72',0,0,.85],['Green pear','#98cf4e',1,1,1],['Blueberry','#7b8ce5',2,0,.57],['Lemon','#ffcf55',3,1,.75],
+    ['Cherry','#f76a72',0,0,.61],['Green apple','#98cf4e',1,0,.86],['Plum','#7b8ce5',2,1,.84],['Tiny lemon','#ffcf55',3,1,.57]
+  ],
+  Space: [
+    ['Red planet','#f76a72',0,0,1],['Green rocket','#98cf4e',1,1,.86],['Blue moon','#7b8ce5',2,0,.65],['Gold rocket','#ffcf55',3,1,1],
+    ['Red moon','#f76a72',0,0,.58],['Green planet','#98cf4e',1,0,.93],['Blue rocket','#7b8ce5',2,1,.7],['Gold planet','#ffcf55',3,0,.93]
+  ],
+  Toys: [
+    ['Red ball','#f76a72',0,0,.88],['Green block','#98cf4e',1,1,1],['Blue ball','#7b8ce5',2,0,.63],['Gold block','#ffcf55',3,1,.73],
+    ['Red block','#f76a72',0,1,.88],['Green ball','#98cf4e',1,0,.87],['Big blue ball','#7b8ce5',2,0,1],['Tiny gold block','#ffcf55',3,1,.56]
+  ]
+};
+const extraItems = {
+  Fruit: [
+    ['Gold apple',3,0,.90],['Red pear',0,1,.80],
+    ['Little red apple',0,0,.69],['Green lemon',1,1,.78],
+    ['Gold pear',3,1,.96],['Blue apple',2,0,.82]
+  ],
+  Space: [
+    ['Red rocket',0,1,.82],['Little gold moon',3,0,.58],
+    ['Big blue planet',2,0,1],['Little gold rocket',3,1,.63],
+    ['Green moon',1,0,.75],['Little red rocket',0,1,.58]
+  ],
+  Toys: [
+    ['Little red block',0,1,.60],['Gold ball',3,0,.78],
+    ['Big red ball',0,0,1],['Little green block',1,1,.58],
+    ['Little gold ball',3,0,.62],['Big blue block',2,1,.96]
+  ]
+};
+for (const [round, items] of Object.entries(extraItems)) {
+  const pool = rounds[round];
+  const colors = pool.slice(0,4).map(item => item[1]);
+  const [first, second, ...tests] = items.map(([name,color,shape,size]) => [name,colors[color],color,shape,size]);
+  pool.splice(4, 0, first, second);
+  pool.push(...tests);
+}
+const art = {
+  Fruit: ['<circle cx="50" cy="55" r="30"/><path fill="#58a66f" d="M50 29Q51 10 72 13Q70 29 50 29Z"/>','<path d="M40 28Q50 15 60 28L76 58Q88 85 50 86Q12 85 24 58Z"/><path fill="#58a66f" d="M50 24Q51 10 69 11Q67 24 50 24Z"/>'],
+  Space: ['<circle cx="50" cy="50" r="32"/><path fill="none" d="M20 44q30 22 60 2M25 67q26 15 49 0"/>','<path d="M29 69Q28 36 50 12Q72 36 71 69L83 87L58 81H42L17 87Z"/><circle cx="50" cy="46" r="10" fill="#fff"/><path fill="#ff9f53" d="M44 82h12l-6 13z"/>'],
+  Toys: ['<circle cx="50" cy="50" r="34"/><path fill="none" d="M22 31q45 5 54 41M18 57q43 1 52-34"/>','<rect x="19" y="19" width="62" height="62" rx="9"/><rect x="33" y="33" width="34" height="34" rx="6" fill="none"/>']
+};
+const names = ['Blue bin','Pink bin'];
+const bins = [...document.querySelectorAll('.bin')];
+const trainingCount = 6, passSize = 4;
+let theme, examples, trainingIndex, testIndex, pass, state, guess, correct, revision = 0;
+const card = $('card');
+function illustration(item) {
+  const [,color,,shape,size] = item;
+  const scale = .65 + size * .35;
+  return '<svg class="object" viewBox="0 0 100 100" aria-hidden="true"><g transform="translate(50 50) scale(' + scale + ') translate(-50 -50)" fill="' + color + '" stroke="#142e43" stroke-width="4" stroke-linejoin="round">' + art[theme][shape] + '</g></svg>';
+}
+
+let sound = true, audio, narration = '';
+function unlockAudio() {
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (!Audio) return;
+  audio ||= new Audio();
+  audio.resume().catch(() => {});
+}
+let finishNarration, narrationTimer, narrationVersion = 0;
+function say(message, onDone) {
+  narration = message;
+  clearTimeout(narrationTimer);
+  finishNarration = onDone;
+  const version = ++narrationVersion;
+  const finish = () => {
+    if (!onDone || version !== narrationVersion) return;
+    finishNarration = undefined;
+    clearTimeout(narrationTimer);
+    setTimeout(onDone, 350);
+  };
+  if (!sound || !('speechSynthesis' in window)) {
+    if (onDone) narrationTimer = setTimeout(finish, 750);
+    return;
+  }
+  speechSynthesis.cancel();
+  const voice = new SpeechSynthesisUtterance(message);
+  voice.lang = 'en';
+  voice.rate = .86;
+  if (onDone) {
+    narrationTimer = setTimeout(finish, 8000);
+    voice.onend = voice.onerror = finish;
+  }
+  speechSynthesis.speak(voice);
+}
+function chime(correct = true) {
+  if (!sound || !audio) return;
+  const tone = audio.createOscillator(), volume = audio.createGain(), now = audio.currentTime;
+  tone.frequency.setValueAtTime(correct ? 540 : 460, now);
+  tone.frequency.setValueAtTime(correct ? 740 : 320, now + .09);
+  volume.gain.setValueAtTime(.09, now);
+  volume.gain.exponentialRampToValueAtTime(.001, now + .24);
+  tone.connect(volume).connect(audio.destination);
+  tone.start(now);
+  tone.stop(now + .25);
+}
+function mood(state) {
+  const face = document.querySelector('.character');
+  face.classList.remove('mood-ready', 'mood-thinking', 'mood-happy', 'mood-oops');
+  // Restart the feedback animation even when the same result happens twice.
+  void face.getBoundingClientRect();
+  face.classList.add('mood-' + state);
+}
+$('replay').onclick = () => { if (narration) say(narration, finishNarration); };
+$('sound').onclick = () => {
+  sound = !sound;
+  $('sound').textContent = sound ? '🔊 Sound on' : '🔇 Sound off';
+  $('sound').setAttribute('aria-pressed', sound);
+  $('replay').disabled = !sound;
+  if (sound) { unlockAudio(); if (narration) say(narration, finishNarration); }
+  else {
+    if (finishNarration) say(narration, finishNarration);
+    if ('speechSynthesis' in window) speechSynthesis.cancel();
+  }
+};
+
+function current() {
+  return rounds[theme][state === 'teach' ? trainingIndex : trainingCount + pass * passSize + testIndex];
+}
+function distance(a,b) {
+  const shape = Number(a[3] !== b[3]);
+  const color = Number(a[2] !== b[2]);
+  const size = Math.abs(a[4] - b[4]) / .5;
+  // Prefer the matching color when two samples are otherwise nearly tied.
+  return color + shape + size ** 2 + .12 * color;
+}
+function nearest(item) {
+  return examples.reduce((best, sample) => !best || distance(item,sample.item) < distance(item,best.item) ? sample : best, null);
+}
+function save(item, bin) {
+  examples = examples.filter(sample => sample.item !== item);
+  examples.push({item, bin});
+}
+function render(message = '') {
+  const teaching = state === 'teach', done = state === 'done';
+  const item = current();
+  card.hidden = done;
+  if (!done) card.innerHTML = illustration(item) + item[0];
+  $('prompt').textContent = {
+    teach: 'Drag to a bin, or tap a bin.',
+    thinking: 'Thinking…',
+    answer: 'Did I get it right?',
+    feedback: '',
+    done: 'Test complete!'
+  }[state];
+  $('mode').textContent = teaching ? '▶ Test time' : 'Teach more';
+  $('mode').disabled = !examples.length;
+  $('responses').hidden = state !== 'answer';
+  $('summary').hidden = !done;
+  $('score').textContent = '⭐ ' + correct + ' out of ' + passSize + ' right!';
+  $('memory').innerHTML = guess ? 'I remember this ' + illustration(guess.item) + '<strong>' + guess.item[0] + '</strong>' :
+    examples.length ? 'I remember ' + examples.length + (examples.length === 1 ? ' example!' : ' examples!') : 'Show me an example!';
+  const emptyBin = !examples.length || !examples.some(sample => sample.bin !== examples[0].bin);
+  $('warning').hidden = !emptyBin || !examples.length || !teaching;
+  bins.forEach((bin,i) => {
+    const items = examples.filter(sample => sample.bin === i);
+    bin.querySelector('.bin-items').innerHTML = items.map(({item}) => illustration(item)).join('');
+    bin.setAttribute('aria-label', names[i] + (items.length ? ': ' + items.map(({item}) => item[0]).join(', ') : ': empty'));
+    bin.setAttribute('aria-disabled', !teaching);
+    bin.classList.toggle('highlight', guess?.bin === i && state === 'answer');
+  });
+  $('feedback').textContent = message;
+}
+function teach(bin) {
+  if (state !== 'teach') return;
+  const item = current();
+  save(item, bin);
+  trainingIndex = (trainingIndex + 1) % trainingCount;
+  mood('happy');
+  chime();
+  render('Saved ' + item[0] + ' in the ' + names[bin] + '.');
+  const warning = $('warning').hidden ? '' : ' One bin is still empty.';
+  say($('feedback').textContent + warning + ' Where does the ' + current()[0] + ' go?');
+}
+function askGuess(intro = '') {
+  const ticket = ++revision;
+  state = 'thinking';
+  guess = null;
+  mood('thinking');
+  render();
+  say(intro + 'Let me think.');
+  setTimeout(() => {
+    if (ticket !== revision) return;
+    guess = nearest(current());
+    state = 'answer';
+    mood('ready');
+    const message = 'I guess ' + names[guess.bin] + ' for ' + current()[0] + '.';
+    render(message);
+    $('right').focus();
+    say(message + ' Tap Right or Oops.');
+  }, intro ? 1400 : 750);
+}
+function answer(agreed) {
+  if (state !== 'answer') return;
+  const ticket = ++revision;
+  state = 'feedback';
+  const other = 1 - guess.bin;
+  if (agreed) correct++;
+  else save(current(), other);
+  const message = agreed ? 'I got it right!' : 'Oops! I’ll remember this goes in the ' + names[other] + '.';
+  mood(agreed ? 'happy' : 'oops');
+  chime(agreed);
+  render(message);
+  say(message, () => {
+    if (ticket !== revision || state !== 'feedback') return;
+    if (testIndex + 1 < passSize) {
+      testIndex++;
+      askGuess();
+      return;
+    }
+    state = 'done';
+    guess = null;
+    mood('happy');
+    render();
+    $('again').focus();
+    say('Test complete! ' + correct + ' out of ' + passSize + ' right! Tap Test again, or Teach more.');
+  });
+}
+function startTest() {
+  pass = (pass + 1) % 2;
+  testIndex = correct = 0;
+  askGuess($('warning').hidden ? '' : 'One bin is empty. ');
+}
+function reset(intro = '') {
+  revision++;
+  theme = $('theme').value;
+  examples = [];
+  trainingIndex = correct = 0;
+  pass = -1;
+  state = 'teach';
+  guess = null;
+  mood('ready');
+  render();
+  say(intro + current()[0] + '. Drag it to a bin or tap a bin.');
+}
+let drag, suppressClick = false;
+function binAt(event) {
+  return document.elementFromPoint(event.clientX,event.clientY)?.closest('[data-bin]');
+}
+card.addEventListener('pointerdown', event => {
+  suppressClick = false;
+  if (state !== 'teach' || !event.isPrimary || event.button !== 0) return;
+  drag = {id:event.pointerId,x:event.clientX,y:event.clientY,moved:false};
+  card.setPointerCapture(drag.id);
+});
+card.addEventListener('pointermove', event => {
+  if (!drag || event.pointerId !== drag.id) return;
+  const x = event.clientX - drag.x, y = event.clientY - drag.y;
+  if (Math.hypot(x,y) < 5 && !drag.moved) return;
+  drag.moved = true;
+  card.classList.add('dragging');
+  card.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+  const target = binAt(event);
+  bins.forEach(bin => bin.classList.toggle('highlight', bin === target));
+});
+function endDrag() {
+  if (!drag) return;
+  drag = undefined;
+  card.style.transform = '';
+  card.classList.remove('dragging');
+  bins.forEach(bin => bin.classList.remove('highlight'));
+}
+card.addEventListener('pointercancel', endDrag);
+card.addEventListener('lostpointercapture', endDrag);
+card.addEventListener('pointerup', event => {
+  if (!drag || event.pointerId !== drag.id) return;
+  suppressClick = drag.moved;
+  const bin = suppressClick ? binAt(event) : null;
+  endDrag();
+  if (bin) teach(Number(bin.dataset.bin));
+});
+card.onclick = event => {
+  if (suppressClick && event.detail) return;
+  if (state === 'teach') say(current()[0] + '. ' + $('prompt').textContent);
+};
+bins.forEach((bin,i) => { bin.onclick = () => teach(i); });
+$('right').onclick = () => answer(true);
+$('oops').onclick = () => answer(false);
+$('again').onclick = startTest;
+$('mode').onclick = () => {
+  if (state === 'teach') { startTest(); return; }
+  revision++;
+  state = 'teach';
+  guess = null;
+  mood('ready');
+  render();
+  say('Teach me more. Where does the ' + current()[0] + ' go?');
+};
+$('theme').onchange = $('reset').onclick = () => reset();
+$('play').onclick = () => {
+  $('welcome').hidden = true;
+  $('game').hidden = $('sound').hidden = false;
+  unlockAudio();
+  reset('Hi! Teach me where things go. ');
+  card.focus();
+};
+</script>
+</html>

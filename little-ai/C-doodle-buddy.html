@@ -1,0 +1,2261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'"><script>const sessionMemory={getItem(k){return this[k]??null},setItem(k,v){this[k]=String(v)},removeItem(k){delete this[k]}}</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Draw-and-Guess Doodle Buddy!</title>
+<style>
+  :root {
+    --bg-top: #f3f0ff;
+    --bg-bottom: #fff4e6;
+    --purple: #7950f2;
+    --purple-dark: #5f3dc4;
+    --mint: #20c997;
+    --mint-dark: #12946d;
+    --coral: #ff6b6b;
+    --coral-dark: #d94848;
+    --amber: #ff922b;
+    --sky: #339af0;
+    --ink: #2b3044;
+    --shadow: 0 8px 24px rgba(43, 48, 68, 0.12);
+    --radius: 24px;
+  }
+
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    font-family: "Fredoka", "Nunito", "Comic Sans MS", "Chalkboard SE", system-ui, -apple-system, sans-serif;
+    color: var(--ink);
+    background: linear-gradient(180deg, var(--bg-top) 0%, var(--bg-bottom) 100%);
+    overflow-x: hidden;
+  }
+
+  body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 12px 14px 28px;
+  }
+
+  /* Top Bar */
+  .topbar {
+    width: 100%;
+    max-width: 980px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .home-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: #fff;
+    border: 3px solid #ddd6fe;
+    text-decoration: none;
+    font-size: 22px;
+    box-shadow: 0 4px 10px rgba(43, 48, 68, 0.08);
+    transition: transform 0.15s ease;
+  }
+  .home-link:hover { transform: scale(1.08); }
+
+  .brand h1 {
+    margin: 0;
+    font-size: clamp(20px, 3vw, 28px);
+    font-weight: 900;
+    letter-spacing: -0.3px;
+  }
+
+  .utility-btns {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .icon-btn {
+    border: 3px solid #ddd6fe;
+    background: #fff;
+    border-radius: 999px;
+    padding: 8px 14px;
+    min-height: 44px;
+    font-size: 15px;
+    font-weight: 800;
+    font-family: inherit;
+    color: var(--ink);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    box-shadow: 0 4px 10px rgba(43, 48, 68, 0.08);
+    transition: transform 0.14s ease, background 0.14s ease;
+  }
+  .icon-btn:hover { transform: translateY(-2px); background: #faf8ff; }
+  .icon-btn:active { transform: scale(0.95); }
+  .icon-btn.active { background: #ede9fe; border-color: var(--purple); color: var(--purple-dark); }
+  .icon-btn.muted { opacity: 0.6; background: #f1f3f8; }
+
+  button:focus-visible, .home-link:focus-visible {
+    outline: 4px solid #2b3044;
+    outline-offset: 2px;
+  }
+
+  /* Main Two-Column Workspace */
+  .workspace {
+    width: 100%;
+    max-width: 980px;
+    display: grid;
+    grid-template-columns: 1.15fr 0.95fr;
+    gap: 16px;
+    align-items: stretch;
+  }
+
+  @media (max-width: 820px) {
+    .workspace {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  /* Left: Drawing Pad Card */
+  .pad-card {
+    background: #fff;
+    border-radius: var(--radius);
+    padding: 14px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .prompt-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    background: #f8f5ff;
+    border-radius: 16px;
+    padding: 8px 12px;
+  }
+
+  .prompt-text {
+    font-size: 16px;
+    font-weight: 800;
+    color: #52427d;
+  }
+
+  .shape-chips {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    font-size: 20px;
+  }
+  .shape-chip {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 12px;
+    background: #fff;
+    border: 2px solid #e5dbff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 22px;
+    cursor: pointer;
+    transition: transform 0.14s ease;
+  }
+  .shape-chip:hover { transform: scale(1.1); }
+
+  .canvas-frame {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    border-radius: 20px;
+    border: 4px solid #e5dbff;
+    background-color: #fffdf8;
+    background-image: radial-gradient(#dfd6f7 1.4px, transparent 1.4px);
+    background-size: 22px 22px;
+    overflow: hidden;
+    touch-action: none;
+    cursor: crosshair;
+    transition: border-color 0.2s, box-shadow 0.2s;
+  }
+  .canvas-frame.demo-glow {
+    border-color: var(--purple);
+    box-shadow: 0 0 0 6px rgba(121, 80, 242, 0.22);
+  }
+
+  .demo-trace {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  .demo-trace-path {
+    fill: none;
+    stroke: #9775fa;
+    stroke-width: 7;
+    stroke-linecap: round;
+    stroke-dasharray: 440;
+    stroke-dashoffset: 440;
+    opacity: 0.72;
+    animation: traceDemo 2.4s ease-in-out forwards;
+  }
+  @keyframes traceDemo {
+    0% { stroke-dashoffset: 440; opacity: 0.85; }
+    80% { stroke-dashoffset: 0; opacity: 0.85; }
+    100% { stroke-dashoffset: 0; opacity: 0; }
+  }
+
+  #drawCanvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    touch-action: none;
+  }
+
+  .canvas-placeholder {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    color: #b1a7cc;
+    font-size: 20px;
+    font-weight: 800;
+    gap: 6px;
+    transition: opacity 0.2s;
+  }
+  .canvas-placeholder.hidden-hint { opacity: 0; }
+
+  /* Crayon & Action Controls */
+  .controls-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .crayons {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .crayon-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 50%;
+    border: 4px solid #fff;
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.18);
+    cursor: pointer;
+    transition: transform 0.14s ease, box-shadow 0.14s ease;
+  }
+  .crayon-btn:hover { transform: scale(1.1); }
+  .crayon-btn.active {
+    transform: scale(1.14);
+    box-shadow: 0 0 0 3px var(--ink), 0 4px 10px rgba(0, 0, 0, 0.22);
+  }
+
+  .pad-btns {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+
+  .tool-btn {
+    border: 3px solid #e2e8f0;
+    background: #f8fafc;
+    border-radius: 16px;
+    padding: 9px 14px;
+    min-height: 46px;
+    font-size: 16px;
+    font-weight: 800;
+    font-family: inherit;
+    color: var(--ink);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: transform 0.12s ease;
+  }
+  .tool-btn:hover { background: #edf2f7; }
+  .tool-btn:active { transform: scale(0.95); }
+
+  .guess-btn {
+    border: none;
+    border-radius: 18px;
+    padding: 12px 22px;
+    min-height: 50px;
+    font-size: 19px;
+    font-weight: 900;
+    font-family: inherit;
+    color: #fff;
+    background: linear-gradient(180deg, #38d9a9 0%, var(--mint) 100%);
+    box-shadow: 0 6px 0 var(--mint-dark);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    transition: transform 0.12s ease, box-shadow 0.12s ease, opacity 0.15s;
+  }
+  .guess-btn:hover { transform: translateY(-2px); }
+  .guess-btn:active { transform: translateY(3px); box-shadow: 0 2px 0 var(--mint-dark); }
+  .guess-btn.pulse { animation: pulsePop 1.6s infinite; }
+  .guess-btn.dimmed { opacity: 0.55; }
+
+  @keyframes pulsePop {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.05); }
+  }
+
+  /* Right: Doodle Buddy Panel */
+  .buddy-card {
+    background: #fff;
+    border-radius: var(--radius);
+    padding: 16px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  /* Buddy Speech Bubble */
+  .buddy-bubble {
+    width: 100%;
+    background: #f5f3ff;
+    border: 3px solid #d0bfff;
+    border-radius: 22px;
+    padding: 12px 16px;
+    text-align: center;
+    position: relative;
+    min-height: 76px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    transition: background 0.2s, border-color 0.2s;
+  }
+  .buddy-bubble::after {
+    content: "";
+    position: absolute;
+    bottom: -11px;
+    left: 50%;
+    transform: translateX(-50%) rotate(45deg);
+    width: 18px;
+    height: 18px;
+    background: inherit;
+    border-right: 3px solid;
+    border-bottom: 3px solid;
+    border-color: inherit;
+  }
+  .buddy-bubble.thinking { background: #fff9db; border-color: #ffd43b; }
+  .buddy-bubble.happy { background: #e6fcf5; border-color: #38d9a9; }
+  .buddy-bubble.unsure { background: #fff4e6; border-color: #ffa94d; }
+
+  .buddy-headline {
+    font-size: 21px;
+    font-weight: 900;
+    line-height: 1.25;
+  }
+
+  /* Buddy SVG Character Button */
+  .buddy-stage {
+    position: relative;
+    width: 174px;
+    height: 156px;
+    border: none;
+    background: transparent;
+    padding: 0;
+    border-radius: 26px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+  .speak-badge {
+    position: absolute;
+    bottom: 6px;
+    right: 6px;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: #fff;
+    border: 2px solid #d0bfff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    box-shadow: 0 3px 8px rgba(43, 48, 68, 0.14);
+  }
+
+  /* Play Overlay (S6) */
+  .play-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(243, 240, 255, 0.92);
+    backdrop-filter: blur(6px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 9800;
+  }
+  .play-overlay.hidden { display: none; }
+  .play-card {
+    background: #fff;
+    border: 5px solid var(--purple);
+    border-radius: 32px;
+    padding: 28px 30px;
+    max-width: 420px;
+    width: 100%;
+    text-align: center;
+    box-shadow: 0 20px 50px rgba(43, 48, 68, 0.18);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+  }
+  .play-card h2 {
+    margin: 0;
+    font-size: 26px;
+    font-weight: 900;
+    color: var(--ink);
+  }
+  .play-start-btn {
+    border: none;
+    border-radius: 999px;
+    padding: 18px 46px;
+    min-height: 68px;
+    font-size: 28px;
+    font-weight: 900;
+    font-family: inherit;
+    color: #fff;
+    background: linear-gradient(180deg, #9775fa 0%, var(--purple) 100%);
+    box-shadow: 0 8px 0 var(--purple-dark);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    animation: pulsePop 1.6s infinite;
+    transition: transform 0.12s ease;
+  }
+  .play-start-btn:hover { transform: scale(1.05); }
+  .play-start-btn:active { transform: translateY(4px); box-shadow: 0 3px 0 var(--purple-dark); }
+  .buddy-stage.bounce { animation: buddyBounce 0.55s ease; }
+  .buddy-stage.think { animation: buddyThink 0.75s infinite ease-in-out; }
+  .buddy-stage.tilt { animation: buddyTilt 0.5s ease forwards; }
+
+  @keyframes buddyBounce {
+    0%, 100% { transform: translateY(0) scale(1); }
+    40% { transform: translateY(-14px) scale(1.06); }
+    70% { transform: translateY(2px) scale(0.97); }
+  }
+  @keyframes buddyThink {
+    0%, 100% { transform: rotate(-4deg) translateY(0); }
+    50% { transform: rotate(4deg) translateY(-5px); }
+  }
+  @keyframes buddyTilt {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(-7deg); }
+  }
+
+  .thinking-dots {
+    position: absolute;
+    top: 2px;
+    right: 6px;
+    font-size: 26px;
+    font-weight: 900;
+    color: var(--purple);
+    animation: floatUp 0.9s infinite alternate ease-in-out;
+  }
+  @keyframes floatUp {
+    0% { transform: translateY(0) scale(0.9); }
+    100% { transform: translateY(-8px) scale(1.12); }
+  }
+
+  .lightbulb-pop {
+    position: absolute;
+    top: -4px;
+    right: 10px;
+    font-size: 32px;
+    animation: popScale 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  @keyframes popScale {
+    0% { transform: scale(0.2); opacity: 0; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+
+  /* Confidence Face Meter */
+  .meter-box {
+    width: 100%;
+    background: #f8f9fc;
+    border: 3px solid #e9ecef;
+    border-radius: 20px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+  .meter-label {
+    font-size: 13px;
+    font-weight: 800;
+    color: #6b7280;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .face-meter {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  .face-step {
+    border-radius: 14px;
+    padding: 7px 6px;
+    background: #fff;
+    border: 3px solid transparent;
+    text-align: center;
+    opacity: 0.38;
+    transform: scale(0.94);
+    transition: all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .face-step .face-emoji {
+    font-size: 28px;
+    display: block;
+    line-height: 1.1;
+  }
+  .face-step .face-caption {
+    font-size: 12px;
+    font-weight: 900;
+    margin-top: 2px;
+    display: block;
+  }
+  .face-step.active {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+  .face-step.active.unsure {
+    border-color: #ffa94d;
+    background: #fff4e6;
+    color: #b45309;
+  }
+  .face-step.active.pretty {
+    border-color: #4dabf7;
+    background: #e7f5ff;
+    color: #1864ab;
+  }
+  .face-step.active.sure {
+    border-color: #38d9a9;
+    background: #e6fcf5;
+    color: #087f5b;
+  }
+
+  /* Matched Example Clue & Optional 16x16 Robot Vision */
+  .match-clue {
+    width: 100%;
+    background: #fefce8;
+    border: 2px solid #fde047;
+    border-radius: 16px;
+    padding: 8px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    font-size: 14px;
+    font-weight: 800;
+    color: #713f12;
+  }
+  .match-thumb {
+    width: 44px;
+    height: 44px;
+    border-radius: 10px;
+    background: #fff;
+    border: 2px solid #facc15;
+    object-fit: contain;
+    flex-shrink: 0;
+  }
+
+  .vision-box {
+    width: 100%;
+    background: #1e293b;
+    color: #e2e8f0;
+    border-radius: 16px;
+    padding: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    gap: 10px;
+  }
+  .vision-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    font-weight: 800;
+  }
+  .vision-col canvas {
+    width: 64px;
+    height: 64px;
+    border-radius: 8px;
+    background: #0f172a;
+    image-rendering: pixelated;
+    border: 2px solid #475569;
+  }
+
+  /* Feedback / Correction Area */
+  .action-area {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .yesno-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .yn-btn {
+    border: none;
+    border-radius: 18px;
+    padding: 13px 10px;
+    font-size: 17px;
+    font-weight: 900;
+    font-family: inherit;
+    color: #fff;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    transition: transform 0.12s ease;
+  }
+  .yn-btn:active { transform: translateY(3px); }
+  .yn-btn.yes {
+    background: var(--mint);
+    box-shadow: 0 5px 0 var(--mint-dark);
+  }
+  .yn-btn.no {
+    background: var(--coral);
+    box-shadow: 0 5px 0 var(--coral-dark);
+  }
+
+  /* Teach Picker ("No, it's a ___!") */
+  .teach-picker {
+    width: 100%;
+    background: #fff5f5;
+    border: 3px solid #ffc9c9;
+    border-radius: 20px;
+    padding: 10px;
+    text-align: center;
+    animation: popScale 0.25s ease;
+  }
+  .teach-picker-title {
+    font-size: 16px;
+    font-weight: 900;
+    color: #c92a2a;
+    margin-bottom: 8px;
+  }
+  .shape-picker-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 6px;
+  }
+  @media (max-width: 480px) {
+    .shape-picker-grid {
+      grid-template-columns: repeat(3, 1fr);
+    }
+  }
+  .pick-shape-btn {
+    border: 3px solid #ffd8d8;
+    background: #fff;
+    border-radius: 14px;
+    padding: 8px 4px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 900;
+    color: var(--ink);
+    transition: transform 0.12s ease, border-color 0.12s ease;
+  }
+  .pick-shape-btn:hover {
+    transform: translateY(-2px);
+    border-color: var(--purple);
+    background: #f5f3ff;
+  }
+  .pick-shape-btn svg { width: 32px; height: 32px; }
+
+  /* Buddy's Learned Memory Book */
+  .memory-shelf {
+    width: 100%;
+    max-width: 980px;
+    margin-top: 14px;
+    background: rgba(255, 255, 255, 0.92);
+    border-radius: 22px;
+    padding: 12px 16px;
+    box-shadow: var(--shadow);
+  }
+  .shelf-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 8px;
+    flex-wrap: wrap;
+  }
+  .shelf-title {
+    font-size: 16px;
+    font-weight: 900;
+    color: #52427d;
+  }
+  .shelf-count {
+    font-size: 14px;
+    font-weight: 800;
+    color: #6b7280;
+  }
+  .shelf-items {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .learned-card {
+    width: 118px;
+    background: #fff;
+    border: 3px solid #e5dbff;
+    border-radius: 16px;
+    padding: 7px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    position: relative;
+    box-shadow: 0 3px 8px rgba(43, 48, 68, 0.08);
+    animation: popScale 0.3s ease;
+  }
+  .learned-card.used-match {
+    border-color: #facc15;
+    box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.45);
+  }
+  .learned-card img {
+    width: 96px;
+    height: 62px;
+    object-fit: contain;
+    background: #fffdf8;
+    border-radius: 10px;
+  }
+  .learned-foot {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .learned-badge {
+    font-size: 13px;
+    font-weight: 900;
+    color: var(--purple-dark);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .learned-del {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 12px;
+    border: none;
+    background: var(--coral);
+    color: #fff;
+    font-weight: 900;
+    font-size: 22px;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: transform 0.12s ease, background 0.12s ease;
+  }
+  .learned-del:hover {
+    background: var(--coral-dark);
+    transform: scale(1.06);
+  }
+  .learned-del:active {
+    transform: scale(0.94);
+  }
+  .shelf-empty {
+    font-size: 14px;
+    font-weight: 700;
+    color: #7c859e;
+  }
+
+  /* Confetti */
+  .confetti-layer {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 9000;
+    overflow: hidden;
+  }
+  .confetti-piece {
+    position: absolute;
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    animation: confettiFall 1.15s ease-out forwards;
+  }
+  @keyframes confettiFall {
+    0% { transform: translate(0, 0) rotate(0deg) scale(1); opacity: 1; }
+    100% { transform: translate(var(--dx), var(--dy)) rotate(540deg) scale(0.7); opacity: 0; }
+  }
+
+  /* Grown-Up Modal */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(25, 32, 56, 0.55);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    z-index: 10000;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    background: #fff;
+    border-radius: 26px;
+    max-width: 560px;
+    width: 100%;
+    padding: 24px 26px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.28);
+    max-height: 90vh;
+    overflow-y: auto;
+  }
+  .modal h2 { margin: 0 0 10px; font-size: 24px; }
+  .modal p, .modal li { font-size: 15px; line-height: 1.55; color: #3f4963; }
+  .modal ul { padding-left: 20px; margin: 10px 0 18px; }
+  .modal li { margin-bottom: 8px; }
+  .modal-close {
+    width: 100%;
+    border: none;
+    border-radius: 16px;
+    padding: 12px;
+    font-size: 17px;
+    font-weight: 900;
+    font-family: inherit;
+    background: var(--purple);
+    color: #fff;
+    cursor: pointer;
+  }
+
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="brand">
+    
+    <h1>🎨 Draw-and-Guess Doodle Buddy!</h1>
+  </div>
+
+  <div class="utility-btns">
+    <button class="icon-btn" id="btnVision" title="See the 16x16 grid Buddy uses">👁️ Buddy's Eyes</button>
+    <button class="icon-btn" id="btnSound" title="Toggle Voice & Sounds">🔊 Sound On</button>
+    <button class="icon-btn" id="btnGrownup" title="Note for Grown-Ups">📖 Grown-Ups</button>
+  </div>
+</div>
+
+<main class="workspace">
+  <!-- LEFT: DRAWING PAD -->
+  <section class="pad-card">
+    <div class="prompt-strip">
+      <div class="prompt-text">✏️ Draw a shape!</div>
+      <div class="shape-chips" aria-label="Shapes Buddy knows">
+        <button type="button" class="shape-chip" data-hint="circle" title="Circle" aria-label="Circle">⭕</button>
+        <button type="button" class="shape-chip" data-hint="square" title="Square" aria-label="Square">🟦</button>
+        <button type="button" class="shape-chip" data-hint="triangle" title="Triangle" aria-label="Triangle">🔺</button>
+        <button type="button" class="shape-chip" data-hint="line" title="Line" aria-label="Line">➖</button>
+        <button type="button" class="shape-chip" data-hint="heart" title="Heart" aria-label="Heart">❤️</button>
+      </div>
+    </div>
+
+    <div class="canvas-frame" id="canvasFrame">
+      <canvas id="drawCanvas"></canvas>
+      <svg class="demo-trace hidden" id="demoTrace" viewBox="0 0 400 300" aria-hidden="true">
+        <circle class="demo-trace-path" cx="200" cy="150" r="68"/>
+      </svg>
+      <div class="canvas-placeholder" id="canvasPlaceholder">
+        <span style="font-size:40px;">🖍️</span>
+        <span>Draw here!</span>
+      </div>
+    </div>
+
+    <div class="controls-row">
+      <div class="crayons" role="group" aria-label="Crayon Colors">
+        <button type="button" class="crayon-btn active" data-color="#7950f2" style="background:#7950f2" title="Purple" aria-label="Purple crayon"></button>
+        <button type="button" class="crayon-btn" data-color="#fa5252" style="background:#fa5252" title="Red" aria-label="Red crayon"></button>
+        <button type="button" class="crayon-btn" data-color="#228be6" style="background:#228be6" title="Blue" aria-label="Blue crayon"></button>
+        <button type="button" class="crayon-btn" data-color="#2f9e44" style="background:#2f9e44" title="Green" aria-label="Green crayon"></button>
+        <button type="button" class="crayon-btn" data-color="#fd7e14" style="background:#fd7e14" title="Orange" aria-label="Orange crayon"></button>
+      </div>
+
+      <div class="pad-btns">
+        <button type="button" class="tool-btn" id="btnUndo" title="Undo last line">↩️ Undo</button>
+        <button type="button" class="tool-btn" id="btnClear" title="Clear drawing">🧹 Clear</button>
+        <button type="button" class="guess-btn dimmed" id="btnGuess">✨ Guess!</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- RIGHT: DOODLE BUDDY -->
+  <section class="buddy-card">
+    <div class="buddy-bubble" id="buddyBubble" aria-live="polite">
+      <div class="buddy-headline" id="buddyHeadline">Draw a shape! 🖍️</div>
+    </div>
+
+    <button type="button" class="buddy-stage" id="buddyStage" title="Tap Buddy to hear again!" aria-label="Tap Doodle Buddy to hear again">
+      <svg viewBox="0 0 180 165" width="166" height="150" aria-hidden="true">
+        <!-- Bouncy little ears / tufts -->
+        <ellipse cx="52" cy="34" rx="14" ry="22" transform="rotate(-18 52 34)" fill="#b197fc" stroke="#5f3dc4" stroke-width="4"/>
+        <ellipse cx="128" cy="34" rx="14" ry="22" transform="rotate(18 128 34)" fill="#b197fc" stroke="#5f3dc4" stroke-width="4"/>
+        <ellipse cx="52" cy="36" rx="6" ry="11" transform="rotate(-18 52 36)" fill="#ffd8e8"/>
+        <ellipse cx="128" cy="36" rx="6" ry="11" transform="rotate(18 128 36)" fill="#ffd8e8"/>
+        <!-- Squishy body -->
+        <path d="M32 95 C30 50 56 32 90 32 C124 32 150 50 148 95 C146 135 124 150 90 150 C56 150 34 135 32 95Z" fill="#d0bfff" stroke="#5f3dc4" stroke-width="4.5"/>
+        <!-- Belly patch -->
+        <ellipse cx="90" cy="118" rx="34" ry="22" fill="#f3f0ff"/>
+        <!-- Rosy cheeks -->
+        <ellipse cx="52" cy="92" rx="9" ry="5.5" fill="#ff8787" opacity="0.55"/>
+        <ellipse cx="128" cy="92" rx="9" ry="5.5" fill="#ff8787" opacity="0.55"/>
+        <!-- Eyes -->
+        <circle cx="67" cy="76" r="14" fill="#ffffff" stroke="#5f3dc4" stroke-width="3.5"/>
+        <circle cx="113" cy="76" r="14" fill="#ffffff" stroke="#5f3dc4" stroke-width="3.5"/>
+        <g id="buddyPupils">
+          <circle id="bPupilL" cx="67" cy="76" r="6.5" fill="#2b3044"/>
+          <circle id="bSparkL" cx="69.5" cy="73.5" r="2.2" fill="#ffffff"/>
+          <circle id="bPupilR" cx="113" cy="76" r="6.5" fill="#2b3044"/>
+          <circle id="bSparkR" cx="115.5" cy="73.5" r="2.2" fill="#ffffff"/>
+        </g>
+        <!-- Eyebrows (change for unsure/thinking!) -->
+        <path id="browL" d="M55 58 Q67 54 78 58" stroke="#5f3dc4" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+        <path id="browR" d="M102 58 Q113 54 125 58" stroke="#5f3dc4" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+        <!-- Mouth -->
+        <path id="buddyMouth" d="M76 98 Q90 110 104 98" stroke="#5f3dc4" stroke-width="4" fill="none" stroke-linecap="round"/>
+        <!-- Little crayon held in paw -->
+        <g transform="translate(132, 108) rotate(22)">
+          <rect x="0" y="0" width="12" height="28" rx="3" fill="#ff922b" stroke="#d9480f" stroke-width="2.5"/>
+          <polygon points="0,0 12,0 6,-10" fill="#ffd43b" stroke="#d9480f" stroke-width="2"/>
+        </g>
+        <circle cx="136" cy="118" r="9" fill="#d0bfff" stroke="#5f3dc4" stroke-width="3.5"/>
+        <circle cx="44" cy="118" r="9" fill="#d0bfff" stroke="#5f3dc4" stroke-width="3.5"/>
+      </svg>
+      <div class="thinking-dots hidden" id="thinkingDots">? ?</div>
+      <div class="lightbulb-pop hidden" id="lightbulbPop">💡</div>
+      <span class="speak-badge" aria-hidden="true">🔊</span>
+    </button>
+
+    <!-- Confidence Meter in Simple Faces -->
+    <div class="meter-box" aria-label="Confidence meter">
+      <div class="face-meter">
+        <div class="face-step" id="faceUnsure">
+          <span class="face-emoji">🤔</span>
+          <span class="face-caption">Not Sure</span>
+        </div>
+        <div class="face-step" id="facePretty">
+          <span class="face-emoji">🙂</span>
+          <span class="face-caption">Maybe</span>
+        </div>
+        <div class="face-step" id="faceSure">
+          <span class="face-emoji">😀</span>
+          <span class="face-caption">Sure!</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Matched Example Clue -->
+    <div class="match-clue hidden" id="matchClue">
+      <img class="match-thumb" id="matchThumb" alt="Matched example"/>
+      <span id="matchText">⭐ Starter</span>
+    </div>
+
+    <!-- Optional 16x16 Pixel-Grid Vision Panel -->
+    <div class="vision-box hidden" id="visionBox">
+      <div class="vision-col">
+        <canvas id="visUser" width="16" height="16"></canvas>
+        <span>Yours</span>
+      </div>
+      <div style="font-size:20px;font-weight:900;">≈</div>
+      <div class="vision-col">
+        <canvas id="visMatch" width="16" height="16"></canvas>
+        <span id="visMatchLabel">Match</span>
+      </div>
+    </div>
+
+    <!-- Feedback / Teach Controls -->
+    <div class="action-area">
+      <div class="yesno-row hidden" id="yesNoRow">
+        <button type="button" class="yn-btn yes" id="btnYes">👍 Yes!</button>
+        <button type="button" class="yn-btn no" id="btnNo">👎 No, it's a...!</button>
+      </div>
+
+      <div class="teach-picker hidden" id="teachPicker">
+        <div class="teach-picker-title">Teach Buddy!</div>
+        <div class="shape-picker-grid" id="shapePickerGrid"></div>
+      </div>
+
+      <button type="button" class="guess-btn hidden" id="btnDrawAgain" style="width:100%;justify-content:center;background:linear-gradient(180deg,#9775fa 0%,var(--purple) 100%);box-shadow:0 6px 0 var(--purple-dark);">🖍️ Draw Again!</button>
+    </div>
+  </section>
+</main>
+
+<!-- Buddy's Learned Drawings Shelf -->
+<section class="memory-shelf">
+  <div class="shelf-header">
+    <div class="shelf-title">🧠 Buddy's Memory</div>
+    <div class="shelf-count" id="shelfCount">0 saved</div>
+  </div>
+  <div class="shelf-items" id="shelfItems">
+    <div class="shelf-empty">🖍️ Taught doodles show up here!</div>
+  </div>
+</section>
+
+<div class="confetti-layer" id="confettiLayer"></div>
+
+<!-- Play Overlay (S6: unlocks voice & starts short spoken demo) -->
+<div class="play-overlay" id="playOverlay" role="dialog" aria-modal="true" aria-labelledby="playTitle">
+  <div class="play-card">
+    <svg viewBox="0 0 180 165" width="136" height="124" aria-hidden="true">
+      <ellipse cx="52" cy="34" rx="14" ry="22" transform="rotate(-18 52 34)" fill="#b197fc" stroke="#5f3dc4" stroke-width="4"/>
+      <ellipse cx="128" cy="34" rx="14" ry="22" transform="rotate(18 128 34)" fill="#b197fc" stroke="#5f3dc4" stroke-width="4"/>
+      <ellipse cx="52" cy="36" rx="6" ry="11" transform="rotate(-18 52 36)" fill="#ffd8e8"/>
+      <ellipse cx="128" cy="36" rx="6" ry="11" transform="rotate(18 128 36)" fill="#ffd8e8"/>
+      <path d="M32 95 C30 50 56 32 90 32 C124 32 150 50 148 95 C146 135 124 150 90 150 C56 150 34 135 32 95Z" fill="#d0bfff" stroke="#5f3dc4" stroke-width="4.5"/>
+      <ellipse cx="90" cy="118" rx="34" ry="22" fill="#f3f0ff"/>
+      <circle cx="67" cy="76" r="14" fill="#ffffff" stroke="#5f3dc4" stroke-width="3.5"/>
+      <circle cx="113" cy="76" r="14" fill="#ffffff" stroke="#5f3dc4" stroke-width="3.5"/>
+      <circle cx="67" cy="76" r="6.5" fill="#2b3044"/>
+      <circle cx="69.5" cy="73.5" r="2.2" fill="#ffffff"/>
+      <circle cx="113" cy="76" r="6.5" fill="#2b3044"/>
+      <circle cx="115.5" cy="73.5" r="2.2" fill="#ffffff"/>
+      <path d="M74 96 Q90 113 106 96" stroke="#5f3dc4" stroke-width="4" fill="none" stroke-linecap="round"/>
+      <g transform="translate(132, 108) rotate(22)">
+        <rect x="0" y="0" width="12" height="28" rx="3" fill="#ff922b" stroke="#d9480f" stroke-width="2.5"/>
+        <polygon points="0,0 12,0 6,-10" fill="#ffd43b" stroke="#d9480f" stroke-width="2"/>
+      </g>
+      <circle cx="136" cy="118" r="9" fill="#d0bfff" stroke="#5f3dc4" stroke-width="3.5"/>
+      <circle cx="44" cy="118" r="9" fill="#d0bfff" stroke="#5f3dc4" stroke-width="3.5"/>
+    </svg>
+    <h2 id="playTitle">Draw-and-Guess Doodle Buddy!</h2>
+    <button type="button" class="play-start-btn" id="btnStartPlay">▶ Play!</button>
+  </div>
+</div>
+
+<!-- Grown-Up Note Modal -->
+<div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <div class="modal">
+    <h2 id="modalTitle">📖 Grown-Up Note: How Doodle Buddy Recognizes Shapes</h2>
+    <p>
+      <strong>Draw-and-Guess Doodle Buddy</strong> helps 5-year-olds experience three big AI ideas:
+      <em>AI only knows what it was shown, pattern matching can be unsure, and AI improves when humans teach it.</em>
+    </p>
+    <ul>
+      <li><strong>16×16 Pixel-Grid Recogniser:</strong> When your child taps <em>Guess!</em>, Buddy shrinks and centers their drawing onto a tiny 16×16 grid with soft edges, then compares it to every shape in its memory using cosine similarity. Tap <strong>👁️ Buddy's Eyes</strong> to see the exact pixel grid!</li>
+      <li><strong>"I Don't Know!" &amp; Confidence Faces (🤔 / 🙂 / 😀):</strong> If a doodle or scribble doesn't match any shape Buddy has seen closely enough, Buddy honestly says <strong>"I don't know this one!"</strong> instead of making up a confident guess.</li>
+      <li><strong>Saved On-the-Spot Learning:</strong> Teaching Buddy saves your child's exact drawing in browser storage (Buddy's Memory), so Buddy still remembers your child's drawings the next time you open the page!</li>
+    </ul>
+    <button type="button" class="modal-close" id="btnCloseModal">Got it! Back to Drawing</button>
+  </div>
+</div>
+
+<script>
+(function() {
+  "use strict";
+
+  /* =========================================================
+     1. SHAPE DEFINITIONS & INLINE SVG ICONS
+     ========================================================= */
+  const SHAPES = [
+    {
+      id: "circle",
+      name: "Circle",
+      emoji: "⭕",
+      svg: `<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="22" fill="none" stroke="#fa5252" stroke-width="6"/></svg>`
+    },
+    {
+      id: "square",
+      name: "Square",
+      emoji: "🟦",
+      svg: `<svg viewBox="0 0 64 64"><rect x="12" y="12" width="40" height="40" rx="4" fill="none" stroke="#228be6" stroke-width="6"/></svg>`
+    },
+    {
+      id: "triangle",
+      name: "Triangle",
+      emoji: "🔺",
+      svg: `<svg viewBox="0 0 64 64"><polygon points="32,10 54,52 10,52" fill="none" stroke="#2f9e44" stroke-width="6" stroke-linejoin="round"/></svg>`
+    },
+    {
+      id: "line",
+      name: "Line",
+      emoji: "➖",
+      svg: `<svg viewBox="0 0 64 64"><line x1="10" y1="32" x2="54" y2="32" stroke="#fd7e14" stroke-width="7" stroke-linecap="round"/></svg>`
+    },
+    {
+      id: "heart",
+      name: "Heart",
+      emoji: "❤️",
+      svg: `<svg viewBox="0 0 64 64"><path d="M32 52 C14 38 10 24 18 16 C24 10 30 14 32 20 C34 14 40 10 46 16 C54 24 50 38 32 52Z" fill="none" stroke="#e64980" stroke-width="5.5" stroke-linejoin="round"/></svg>`
+    }
+  ];
+
+  const SHAPE_MAP = {};
+  SHAPES.forEach(s => { SHAPE_MAP[s.id] = s; });
+
+  /* =========================================================
+     2. AUDIO & SPEECH (Offline synthesized Web Audio + Speech)
+     ========================================================= */
+  let soundEnabled = true;
+  let audioCtx = null;
+  let lastSpoken = "";
+
+  function getAudioCtx() {
+    if (!audioCtx && (window.AudioContext || window.webkitAudioContext)) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  }
+
+  function playTone(freq, duration, type, offset, vol) {
+    if (!soundEnabled) return;
+    try {
+      const ctx = getAudioCtx();
+      if (!ctx) return;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type || "sine";
+      const t = ctx.currentTime + (offset || 0);
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(vol || 0.13, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + duration + 0.02);
+    } catch (e) {}
+  }
+
+  function sfxThink() {
+    playTone(392, 0.09, "triangle", 0, 0.11);
+    playTone(440, 0.09, "triangle", 0.13, 0.11);
+    playTone(523, 0.09, "triangle", 0.26, 0.11);
+    playTone(494, 0.12, "triangle", 0.39, 0.11);
+  }
+  function sfxGuessSure() {
+    playTone(523, 0.1, "sine", 0, 0.15);
+    playTone(659, 0.1, "sine", 0.08, 0.15);
+    playTone(784, 0.18, "sine", 0.16, 0.16);
+  }
+  function sfxGuessUnsure() {
+    playTone(440, 0.14, "sine", 0, 0.12);
+    playTone(494, 0.18, "sine", 0.15, 0.12);
+  }
+  function sfxCheer() {
+    playTone(523, 0.1, "triangle", 0, 0.16);
+    playTone(659, 0.1, "triangle", 0.09, 0.16);
+    playTone(784, 0.12, "triangle", 0.18, 0.16);
+    playTone(1046, 0.25, "triangle", 0.28, 0.18);
+  }
+  function sfxLearn() {
+    playTone(440, 0.09, "sine", 0, 0.14);
+    playTone(554, 0.09, "sine", 0.09, 0.14);
+    playTone(659, 0.18, "sine", 0.18, 0.16);
+  }
+  function sfxBoop() {
+    playTone(540, 0.07, "sine", 0, 0.09);
+  }
+
+  function speak(text) {
+    lastSpoken = text;
+    if (!soundEnabled || !("speechSynthesis" in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.rate = 0.96;
+      u.pitch = 1.18;
+      u.volume = 0.95;
+      window.speechSynthesis.speak(u);
+    } catch (e) {}
+  }
+
+  /* =========================================================
+     3. 16x16 PIXEL-GRID TEMPLATE RECOGNISER (Plain JS)
+     ========================================================= */
+  const GRID_SIZE = 16;
+
+  function rasterizeStrokes(strokes) {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    let totalLen = 0;
+    let pointCount = 0;
+
+    for (const stroke of strokes) {
+      for (let i = 0; i < stroke.length; i++) {
+        const p = stroke[i];
+        if (p.x < minX) minX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y > maxY) maxY = p.y;
+        pointCount++;
+        if (i > 0) {
+          totalLen += Math.hypot(p.x - stroke[i - 1].x, p.y - stroke[i - 1].y);
+        }
+      }
+    }
+
+    if (pointCount < 2 || totalLen < 12) return null;
+
+    const w = maxX - minX;
+    const h = maxY - minY;
+    const scale = Math.max(w, h, 16);
+    const pad = 1.5;
+    const span = GRID_SIZE - 1 - pad * 2; // 13.0
+    const offX = pad + ((scale - w) / (2 * scale)) * span;
+    const offY = pad + ((scale - h) / (2 * scale)) * span;
+
+    const grid = new Float32Array(GRID_SIZE * GRID_SIZE);
+
+    function splat(px, py) {
+      const x0 = Math.max(0, Math.floor(px) - 2);
+      const x1 = Math.min(GRID_SIZE - 1, Math.ceil(px) + 2);
+      const y0 = Math.max(0, Math.floor(py) - 2);
+      const y1 = Math.min(GRID_SIZE - 1, Math.ceil(py) + 2);
+      for (let cy = y0; cy <= y1; cy++) {
+        for (let cx = x0; cx <= x1; cx++) {
+          const d2 = (cx - px) * (cx - px) + (cy - py) * (cy - py);
+          const val = Math.exp(-d2 / 2.6);
+          const idx = cy * GRID_SIZE + cx;
+          if (val > grid[idx]) grid[idx] = val;
+        }
+      }
+    }
+
+    for (const stroke of strokes) {
+      for (let i = 0; i < stroke.length; i++) {
+        const gx1 = offX + ((stroke[i].x - minX) / scale) * span;
+        const gy1 = offY + ((stroke[i].y - minY) / scale) * span;
+        if (i === 0) {
+          splat(gx1, gy1);
+        } else {
+          const gx0 = offX + ((stroke[i - 1].x - minX) / scale) * span;
+          const gy0 = offY + ((stroke[i - 1].y - minY) / scale) * span;
+          const segDist = Math.hypot(gx1 - gx0, gy1 - gy0);
+          const steps = Math.max(1, Math.ceil(segDist * 3));
+          for (let s = 1; s <= steps; s++) {
+            const t = s / steps;
+            splat(gx0 + (gx1 - gx0) * t, gy0 + (gy1 - gy0) * t);
+          }
+        }
+      }
+    }
+
+    // L2 normalize so dot product == cosine similarity
+    let normSq = 0;
+    let fillCount = 0;
+    for (let i = 0; i < grid.length; i++) {
+      normSq += grid[i] * grid[i];
+      if (grid[i] > 0.5) fillCount++;
+    }
+    const norm = Math.sqrt(normSq) || 1;
+    const rawGrid = new Float32Array(grid); // keep 0..1 copy for visualizing
+    for (let i = 0; i < grid.length; i++) grid[i] /= norm;
+
+    return { vec: grid, raw: rawGrid, fillFraction: fillCount / grid.length };
+  }
+
+  function dotSim(a, b) {
+    let sum = 0;
+    for (let i = 0; i < a.length; i++) sum += a[i] * b[i];
+    return sum;
+  }
+
+  // Generate clean thumbnail data URL for a built-in template stroke
+  function renderStrokesToThumb(strokes, strokeColor) {
+    const c = document.createElement("canvas");
+    c.width = 96;
+    c.height = 72;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#fffdf8";
+    ctx.fillRect(0, 0, c.width, c.height);
+
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const s of strokes) {
+      for (const p of s) {
+        if (p.x < minX) minX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y > maxY) maxY = p.y;
+      }
+    }
+    const w = maxX - minX;
+    const h = maxY - minY;
+    const scale = Math.max(w, h, 1);
+    const pad = 12;
+    const drawSize = Math.min(c.width, c.height) - pad * 2;
+    const ox = (c.width - (w / scale) * drawSize) / 2;
+    const oy = (c.height - (h / scale) * drawSize) / 2;
+
+    ctx.strokeStyle = strokeColor || "#7950f2";
+    ctx.lineWidth = 5;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    for (const s of strokes) {
+      if (s.length < 2) continue;
+      ctx.beginPath();
+      for (let i = 0; i < s.length; i++) {
+        const x = ox + ((s[i].x - minX) / scale) * drawSize;
+        const y = oy + ((s[i].y - minY) / scale) * drawSize;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    return c.toDataURL("image/png");
+  }
+
+  /* =========================================================
+     4. BUILT-IN STARTER TEMPLATES & BROWSER STORAGE (S9)
+     ========================================================= */
+  const STORAGE_KEY = "doodle_buddy_learned_v1";
+  const templates = [];
+  let nextTplId = 1;
+
+  function addTemplate(label, strokes, fromUser, customThumb) {
+    const rast = rasterizeStrokes(strokes);
+    if (!rast) return null;
+    const colorByShape = {
+      circle: "#fa5252",
+      square: "#228be6",
+      triangle: "#2f9e44",
+      line: "#fd7e14",
+      heart: "#e64980"
+    };
+    const tpl = {
+      id: fromUser ? ("usr_" + Date.now() + "_" + (nextTplId++)) : ("tpl_" + (nextTplId++)),
+      label,
+      vec: rast.vec,
+      raw: rast.raw,
+      fromUser: !!fromUser,
+      thumb: customThumb || renderStrokesToThumb(strokes, colorByShape[label])
+    };
+    templates.push(tpl);
+    return tpl;
+  }
+
+  function saveLearnedToStorage() {
+    try {
+      const userTpls = templates.filter(t => t.fromUser).slice(-40);
+      const serialized = userTpls.map(t => ({
+        id: t.id,
+        label: t.label,
+        thumb: t.thumb,
+        raw: Array.from(t.raw, v => Math.round(v * 255))
+      }));
+      sessionMemory.setItem(STORAGE_KEY, JSON.stringify(serialized));
+    } catch (e) {}
+  }
+
+  function loadLearnedFromStorage() {
+    try {
+      const rawJson = sessionMemory.getItem(STORAGE_KEY);
+      if (!rawJson) return;
+      const parsed = JSON.parse(rawJson);
+      if (!Array.isArray(parsed)) return;
+      const expectedLen = GRID_SIZE * GRID_SIZE;
+      for (const entry of parsed) {
+        if (
+          !entry ||
+          !SHAPE_MAP[entry.label] ||
+          !Array.isArray(entry.raw) ||
+          entry.raw.length !== expectedLen ||
+          typeof entry.thumb !== "string" ||
+          !entry.thumb.startsWith("data:image/")
+        ) {
+          continue;
+        }
+        const raw = new Float32Array(expectedLen);
+        let normSq = 0;
+        for (let i = 0; i < expectedLen; i++) {
+          const val = Math.max(0, Math.min(255, Number(entry.raw[i]) || 0)) / 255;
+          raw[i] = val;
+          normSq += val * val;
+        }
+        const norm = Math.sqrt(normSq) || 1;
+        const vec = new Float32Array(expectedLen);
+        for (let i = 0; i < expectedLen; i++) vec[i] = raw[i] / norm;
+        templates.push({
+          id: typeof entry.id === "string" ? entry.id : ("usr_restored_" + (nextTplId++)),
+          label: entry.label,
+          vec,
+          raw,
+          fromUser: true,
+          thumb: entry.thumb
+        });
+      }
+    } catch (e) {}
+  }
+
+  function makeCirclePoints(rx, ry) {
+    const pts = [];
+    for (let i = 0; i <= 36; i++) {
+      const a = (i / 36) * Math.PI * 2;
+      pts.push({ x: 100 + Math.cos(a) * rx, y: 100 + Math.sin(a) * ry });
+    }
+    return [pts];
+  }
+
+  function makeRectPoints(rx, ry) {
+    return [[
+      { x: 100 - rx, y: 100 - ry },
+      { x: 100 + rx, y: 100 - ry },
+      { x: 100 + rx, y: 100 + ry },
+      { x: 100 - rx, y: 100 + ry },
+      { x: 100 - rx, y: 100 - ry }
+    ]];
+  }
+
+  function makeHeartPoints(scaleX, scaleY) {
+    const pts = [];
+    for (let i = 0; i <= 40; i++) {
+      const t = (i / 40) * Math.PI * 2;
+      const hx = 16 * Math.pow(Math.sin(t), 3);
+      const hy = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+      pts.push({ x: 100 + hx * scaleX, y: 100 + hy * scaleY });
+    }
+    return [pts];
+  }
+
+  function initStarterTemplates() {
+    // Circles & Ovals
+    addTemplate("circle", makeCirclePoints(80, 80), false);
+    addTemplate("circle", makeCirclePoints(85, 62), false);
+    addTemplate("circle", makeCirclePoints(62, 85), false);
+
+    // Squares & Rectangles
+    addTemplate("square", makeRectPoints(80, 80), false);
+    addTemplate("square", makeRectPoints(85, 58), false);
+    addTemplate("square", makeRectPoints(58, 85), false);
+
+    // Triangles (upright, wide, upside-down, sideways)
+    addTemplate("triangle", [[
+      { x: 100, y: 20 }, { x: 178, y: 172 }, { x: 22, y: 172 }, { x: 100, y: 20 }
+    ]], false);
+    addTemplate("triangle", [[
+      { x: 100, y: 38 }, { x: 185, y: 165 }, { x: 15, y: 165 }, { x: 100, y: 38 }
+    ]], false);
+    addTemplate("triangle", [[
+      { x: 22, y: 28 }, { x: 178, y: 28 }, { x: 100, y: 180 }, { x: 22, y: 28 }
+    ]], false);
+    addTemplate("triangle", [[
+      { x: 24, y: 22 }, { x: 178, y: 100 }, { x: 24, y: 178 }, { x: 24, y: 22 }
+    ]], false);
+
+    // Lines at 6 orientations (0°, 30°, 60°, 90°, 120°, 150°)
+    for (let deg = 0; deg < 180; deg += 30) {
+      const rad = (deg * Math.PI) / 180;
+      const dx = Math.cos(rad) * 85;
+      const dy = Math.sin(rad) * 85;
+      addTemplate("line", [[
+        { x: 100 - dx, y: 100 - dy },
+        { x: 100 + dx, y: 100 + dy }
+      ]], false);
+    }
+
+    // Hearts (classic, wide, kid V-heart)
+    addTemplate("heart", makeHeartPoints(5.0, 5.0), false);
+    addTemplate("heart", makeHeartPoints(5.8, 4.6), false);
+    addTemplate("heart", [[
+      { x: 100, y: 178 },
+      { x: 28, y: 102 },
+      { x: 24, y: 56 },
+      { x: 52, y: 30 },
+      { x: 84, y: 42 },
+      { x: 100, y: 66 },
+      { x: 116, y: 42 },
+      { x: 148, y: 30 },
+      { x: 176, y: 56 },
+      { x: 172, y: 102 },
+      { x: 100, y: 178 }
+    ]], false);
+  }
+
+  function recognizeDrawing(strokes) {
+    const rast = rasterizeStrokes(strokes);
+    if (!rast) return null;
+
+    const bestPerClass = {};
+    for (const tpl of templates) {
+      let sim = dotSim(rast.vec, tpl.vec);
+      // Slight preference for child-taught examples so Buddy remembers their personal style!
+      const effectiveSim = tpl.fromUser ? Math.min(1.0, sim + 0.035) : sim;
+      if (!bestPerClass[tpl.label] || effectiveSim > bestPerClass[tpl.label].score) {
+        bestPerClass[tpl.label] = {
+          label: tpl.label,
+          score: effectiveSim,
+          rawSim: sim,
+          template: tpl
+        };
+      }
+    }
+
+    const ranked = Object.values(bestPerClass).sort((a, b) => b.score - a.score);
+    const best = ranked[0];
+    const second = ranked[1] || { score: 0 };
+    const margin = best.score - second.score;
+
+    // S3: Admit "I don't know this one!" when the drawing doesn't match any known shape well
+    const isWeakMatch =
+      best.rawSim < 0.58 ||
+      (!best.template.fromUser && best.rawSim < 0.68 && margin < 0.03) ||
+      (!best.template.fromUser && rast.fillFraction > 0.68 && best.rawSim < 0.75);
+
+    if (isWeakMatch) {
+      return {
+        label: null,
+        closestLabel: best.label,
+        score: best.rawSim,
+        margin,
+        confidence: "unknown",
+        matchedTemplate: best.template,
+        userGrid: rast
+      };
+    }
+
+    let confidence = "unsure"; // "unsure" | "pretty" | "sure"
+    if ((best.rawSim >= 0.78 && margin >= 0.10) || (best.rawSim >= 0.90 && margin >= 0.05)) {
+      confidence = "sure";
+    } else if (best.rawSim >= 0.64 && margin >= 0.05) {
+      confidence = "pretty";
+    }
+
+    return {
+      label: best.label,
+      closestLabel: best.label,
+      score: best.rawSim,
+      margin,
+      confidence,
+      matchedTemplate: best.template,
+      userGrid: rast
+    };
+  }
+
+  /* =========================================================
+     5. CANVAS DRAWING ENGINE
+     ========================================================= */
+  const el = {
+    canvasFrame: document.getElementById("canvasFrame"),
+    canvas: document.getElementById("drawCanvas"),
+    demoTrace: document.getElementById("demoTrace"),
+    placeholder: document.getElementById("canvasPlaceholder"),
+    btnUndo: document.getElementById("btnUndo"),
+    btnClear: document.getElementById("btnClear"),
+    btnGuess: document.getElementById("btnGuess"),
+    buddyBubble: document.getElementById("buddyBubble"),
+    buddyHeadline: document.getElementById("buddyHeadline"),
+    buddyStage: document.getElementById("buddyStage"),
+    bPupilL: document.getElementById("bPupilL"),
+    bSparkL: document.getElementById("bSparkL"),
+    bPupilR: document.getElementById("bPupilR"),
+    bSparkR: document.getElementById("bSparkR"),
+    browL: document.getElementById("browL"),
+    browR: document.getElementById("browR"),
+    buddyMouth: document.getElementById("buddyMouth"),
+    thinkingDots: document.getElementById("thinkingDots"),
+    lightbulbPop: document.getElementById("lightbulbPop"),
+    faceUnsure: document.getElementById("faceUnsure"),
+    facePretty: document.getElementById("facePretty"),
+    faceSure: document.getElementById("faceSure"),
+    matchClue: document.getElementById("matchClue"),
+    matchThumb: document.getElementById("matchThumb"),
+    matchText: document.getElementById("matchText"),
+    visionBox: document.getElementById("visionBox"),
+    visUser: document.getElementById("visUser"),
+    visMatch: document.getElementById("visMatch"),
+    visMatchLabel: document.getElementById("visMatchLabel"),
+    yesNoRow: document.getElementById("yesNoRow"),
+    btnYes: document.getElementById("btnYes"),
+    btnNo: document.getElementById("btnNo"),
+    teachPicker: document.getElementById("teachPicker"),
+    shapePickerGrid: document.getElementById("shapePickerGrid"),
+    btnDrawAgain: document.getElementById("btnDrawAgain"),
+    shelfCount: document.getElementById("shelfCount"),
+    shelfItems: document.getElementById("shelfItems"),
+    confettiLayer: document.getElementById("confettiLayer"),
+    playOverlay: document.getElementById("playOverlay"),
+    btnStartPlay: document.getElementById("btnStartPlay"),
+    btnVision: document.getElementById("btnVision"),
+    btnSound: document.getElementById("btnSound"),
+    btnGrownup: document.getElementById("btnGrownup"),
+    modalBackdrop: document.getElementById("modalBackdrop"),
+    btnCloseModal: document.getElementById("btnCloseModal")
+  };
+
+  const ctx = el.canvas.getContext("2d");
+  let strokes = []; // array of { color, points: [{x,y}] }
+  let currentStroke = null;
+  let activeColor = "#7950f2";
+  let lastResult = null;
+  let showVision = false;
+  let isThinking = false;
+  let readyForNewDrawing = false;
+  let guessTimerId = null;
+  let demoTimerId = null;
+
+  function cancelPendingGuess() {
+    if (guessTimerId !== null) {
+      clearTimeout(guessTimerId);
+      guessTimerId = null;
+    }
+    isThinking = false;
+  }
+
+  function stopDemo() {
+    if (demoTimerId !== null) {
+      clearTimeout(demoTimerId);
+      demoTimerId = null;
+    }
+    el.demoTrace.classList.add("hidden");
+    el.canvasFrame.classList.remove("demo-glow");
+  }
+
+  function startFirstActionDemo() {
+    stopDemo();
+    sfxLearn();
+    setBuddyMood("sure");
+    setBuddySpeech(
+      "Draw a shape! 🖍️",
+      "happy",
+      "Hi! I'm Doodle Buddy! Draw a circle, square, triangle, line, or heart right here, then tap Guess!"
+    );
+    el.canvasFrame.classList.add("demo-glow");
+    el.demoTrace.classList.remove("hidden");
+    // Restart SVG trace animation cleanly
+    const circle = el.demoTrace.querySelector(".demo-trace-path");
+    if (circle) {
+      circle.style.animation = "none";
+      void circle.getBoundingClientRect();
+      circle.style.animation = "";
+    }
+    demoTimerId = setTimeout(() => {
+      stopDemo();
+    }, 2600);
+  }
+
+  function resizeCanvas() {
+    const rect = el.canvasFrame.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    el.canvas.width = Math.max(300, Math.round(rect.width * dpr));
+    el.canvas.height = Math.max(225, Math.round(rect.height * dpr));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    redrawCanvas();
+  }
+
+  function redrawCanvas() {
+    const rect = el.canvasFrame.getBoundingClientRect();
+    ctx.clearRect(0, 0, rect.width, rect.height);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 14;
+
+    for (const s of strokes) {
+      if (s.points.length === 0) continue;
+      ctx.strokeStyle = s.color;
+      ctx.fillStyle = s.color;
+      if (s.points.length === 1) {
+        ctx.beginPath();
+        ctx.arc(s.points[0].x, s.points[0].y, 7, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(s.points[0].x, s.points[0].y);
+        for (let i = 1; i < s.points.length; i++) {
+          ctx.lineTo(s.points[i].x, s.points[i].y);
+        }
+        ctx.stroke();
+      }
+    }
+
+    const hasInk = strokes.length > 0;
+    el.placeholder.classList.toggle("hidden-hint", hasInk);
+    el.btnGuess.classList.toggle("dimmed", !hasInk);
+    el.btnGuess.classList.toggle("pulse", hasInk && !lastResult && !isThinking);
+  }
+
+  function getCanvasPos(e) {
+    const rect = el.canvas.getBoundingClientRect();
+    return {
+      x: e.clientX - rect.left,
+      y: e.clientY - rect.top
+    };
+  }
+
+  // Buddy's eyes playfully track the crayon while drawing!
+  function lookAtCanvasPoint(pt) {
+    const rect = el.canvas.getBoundingClientRect();
+    const nx = (pt.x / Math.max(1, rect.width)) * 2 - 1;  // -1..1
+    const ny = (pt.y / Math.max(1, rect.height)) * 2 - 1; // -1..1
+    const ox = Math.max(-4.5, Math.min(4.5, nx * 4.5));
+    const oy = Math.max(-4.0, Math.min(4.0, ny * 4.0));
+    el.bPupilL.setAttribute("cx", (67 + ox).toFixed(1));
+    el.bPupilL.setAttribute("cy", (76 + oy).toFixed(1));
+    el.bSparkL.setAttribute("cx", (69.5 + ox).toFixed(1));
+    el.bSparkL.setAttribute("cy", (73.5 + oy).toFixed(1));
+    el.bPupilR.setAttribute("cx", (113 + ox).toFixed(1));
+    el.bPupilR.setAttribute("cy", (76 + oy).toFixed(1));
+    el.bSparkR.setAttribute("cx", (115.5 + ox).toFixed(1));
+    el.bSparkR.setAttribute("cy", (73.5 + oy).toFixed(1));
+  }
+
+  function resetEyes() {
+    el.bPupilL.setAttribute("cx", "67");
+    el.bPupilL.setAttribute("cy", "76");
+    el.bSparkL.setAttribute("cx", "69.5");
+    el.bSparkL.setAttribute("cy", "73.5");
+    el.bPupilR.setAttribute("cx", "113");
+    el.bPupilR.setAttribute("cy", "76");
+    el.bSparkR.setAttribute("cx", "115.5");
+    el.bSparkR.setAttribute("cy", "73.5");
+  }
+
+  el.canvas.addEventListener("pointerdown", (e) => {
+    if (isThinking) return;
+    if (e.button !== undefined && e.button !== 0) return;
+    e.preventDefault();
+    stopDemo();
+    el.canvas.setPointerCapture(e.pointerId);
+
+    // Auto-clear if starting a brand-new doodle after Yes or Teach!
+    if (readyForNewDrawing) {
+      strokes = [];
+      readyForNewDrawing = false;
+      hideGuessUI();
+      setBuddyMood("idle");
+      setBuddySpeech("Ooh, a new doodle!", null, "Tap Guess when you're done!", true);
+    } else if (lastResult) {
+      hideGuessUI();
+      setBuddyMood("idle");
+      setBuddySpeech("Keep drawing! 🖍️", null, "Tap Guess when you're ready!", true);
+    }
+
+    const pt = getCanvasPos(e);
+    currentStroke = { color: activeColor, points: [pt] };
+    strokes.push(currentStroke);
+    lookAtCanvasPoint(pt);
+    redrawCanvas();
+  });
+
+  el.canvas.addEventListener("pointermove", (e) => {
+    if (!currentStroke) return;
+    e.preventDefault();
+    const pt = getCanvasPos(e);
+    const prev = currentStroke.points[currentStroke.points.length - 1];
+    if (Math.hypot(pt.x - prev.x, pt.y - prev.y) >= 2.5) {
+      currentStroke.points.push(pt);
+      lookAtCanvasPoint(pt);
+      redrawCanvas();
+    }
+  });
+
+  function endStroke() {
+    currentStroke = null;
+  }
+  el.canvas.addEventListener("pointerup", endStroke);
+  el.canvas.addEventListener("pointercancel", endStroke);
+
+  /* =========================================================
+     6. BUDDY MOODS, CONFIDENCE METER & ROBOT VISION RENDERER
+     ========================================================= */
+  function setBuddyMood(mood) {
+    el.buddyStage.classList.remove("bounce", "think", "tilt");
+    el.thinkingDots.classList.add("hidden");
+    el.lightbulbPop.classList.add("hidden");
+    resetEyes();
+
+    if (mood === "thinking") {
+      el.buddyStage.classList.add("think");
+      el.thinkingDots.classList.remove("hidden");
+      el.browL.setAttribute("d", "M55 56 Q67 51 78 56");
+      el.browR.setAttribute("d", "M102 56 Q113 51 125 56");
+      el.buddyMouth.setAttribute("d", "M82 102 Q90 98 98 102");
+      el.bPupilL.setAttribute("cy", "71");
+      el.bPupilR.setAttribute("cy", "71");
+    } else if (mood === "sure") {
+      el.browL.setAttribute("d", "M55 54 Q67 48 78 54");
+      el.browR.setAttribute("d", "M102 54 Q113 48 125 54");
+      el.buddyMouth.setAttribute("d", "M72 95 Q90 116 108 95");
+      void el.buddyStage.offsetWidth;
+      el.buddyStage.classList.add("bounce");
+    } else if (mood === "unsure") {
+      el.browL.setAttribute("d", "M55 52 Q67 47 78 56");
+      el.browR.setAttribute("d", "M102 59 Q113 57 125 54");
+      el.buddyMouth.setAttribute("d", "M78 103 Q84 97 90 103 Q96 109 102 102");
+      el.buddyStage.classList.add("tilt");
+    } else if (mood === "aha") {
+      el.lightbulbPop.classList.remove("hidden");
+      el.browL.setAttribute("d", "M55 52 Q67 46 78 52");
+      el.browR.setAttribute("d", "M102 52 Q113 46 125 52");
+      el.buddyMouth.setAttribute("d", "M76 96 Q90 113 104 96");
+      void el.buddyStage.offsetWidth;
+      el.buddyStage.classList.add("bounce");
+    } else {
+      el.browL.setAttribute("d", "M55 58 Q67 54 78 58");
+      el.browR.setAttribute("d", "M102 58 Q113 54 125 58");
+      el.buddyMouth.setAttribute("d", "M76 98 Q90 110 104 98");
+    }
+  }
+
+  function setBuddySpeech(headline, style, speakText, silent) {
+    el.buddyBubble.classList.remove("thinking", "happy", "unsure");
+    if (style) el.buddyBubble.classList.add(style);
+    el.buddyHeadline.innerHTML = headline;
+    if (speakText) {
+      lastSpoken = speakText;
+      if (!silent) speak(speakText);
+    }
+  }
+
+  function setConfidenceMeter(level) {
+    el.faceUnsure.className = "face-step";
+    el.facePretty.className = "face-step";
+    el.faceSure.className = "face-step";
+    if (level === "unsure" || level === "unknown") el.faceUnsure.classList.add("active", "unsure");
+    if (level === "pretty") el.facePretty.classList.add("active", "pretty");
+    if (level === "sure") el.faceSure.classList.add("active", "sure");
+  }
+
+  function drawGridToCanvas(canvasEl, rawGrid, hueColor) {
+    const gctx = canvasEl.getContext("2d");
+    gctx.fillStyle = "#0f172a";
+    gctx.fillRect(0, 0, GRID_SIZE, GRID_SIZE);
+    for (let y = 0; y < GRID_SIZE; y++) {
+      for (let x = 0; x < GRID_SIZE; x++) {
+        const v = rawGrid[y * GRID_SIZE + x];
+        if (v > 0.04) {
+          gctx.fillStyle = hueColor.replace("ALPHA", Math.min(1, v * 1.15).toFixed(2));
+          gctx.fillRect(x, y, 1, 1);
+        }
+      }
+    }
+  }
+
+  function updateVisionPanel() {
+    if (!showVision || !lastResult) {
+      el.visionBox.classList.add("hidden");
+      return;
+    }
+    el.visionBox.classList.remove("hidden");
+    drawGridToCanvas(el.visUser, lastResult.userGrid.raw, "rgba(56, 217, 169, ALPHA)");
+    drawGridToCanvas(el.visMatch, lastResult.matchedTemplate.raw, "rgba(255, 212, 59, ALPHA)");
+    if (lastResult.confidence === "unknown") {
+      el.visMatchLabel.textContent = "Too different!";
+    } else {
+      const shape = SHAPE_MAP[lastResult.label];
+      el.visMatchLabel.textContent = lastResult.matchedTemplate.fromUser
+        ? `Your ${shape.name}`
+        : `Starter ${shape.name}`;
+    }
+  }
+
+  function hideGuessUI() {
+    lastResult = null;
+    setConfidenceMeter(null);
+    el.yesNoRow.classList.add("hidden");
+    el.teachPicker.classList.add("hidden");
+    el.btnDrawAgain.classList.add("hidden");
+    el.matchClue.classList.add("hidden");
+    el.visionBox.classList.add("hidden");
+    highlightLearnedCard(null);
+  }
+
+  function burstConfetti() {
+    const colors = ["#7950f2", "#20c997", "#ff922b", "#ff6b6b", "#ffd43b", "#339af0"];
+    const rect = el.buddyStage.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    for (let i = 0; i < 28; i++) {
+      const p = document.createElement("div");
+      p.className = "confetti-piece";
+      p.style.left = cx + "px";
+      p.style.top = cy + "px";
+      p.style.background = colors[i % colors.length];
+      const angle = (Math.PI * 2 * i) / 28 + (Math.random() - 0.5) * 0.4;
+      const dist = 85 + Math.random() * 140;
+      p.style.setProperty("--dx", Math.cos(angle) * dist + "px");
+      p.style.setProperty("--dy", (Math.sin(angle) * dist - 40) + "px");
+      el.confettiLayer.appendChild(p);
+      setTimeout(() => p.remove(), 1200);
+    }
+  }
+
+  /* =========================================================
+     7. GUESSING & TEACHING FLOW
+     ========================================================= */
+  function runGuess() {
+    if (isThinking) return;
+    stopDemo();
+    const rawStrokes = strokes.map(s => s.points);
+    const testRast = rasterizeStrokes(rawStrokes);
+    if (!testRast) {
+      sfxGuessUnsure();
+      setBuddyMood("unsure");
+      setBuddySpeech(
+        "Draw bigger! 🖍️",
+        "unsure",
+        "Draw a little bigger on the pad so I can see your shape!"
+      );
+      return;
+    }
+
+    cancelPendingGuess();
+    isThinking = true;
+    hideGuessUI();
+    el.btnGuess.classList.remove("pulse");
+    setBuddyMood("thinking");
+    sfxThink();
+    setBuddySpeech("Hmm... thinking...", "thinking", "Hmm, looking closely at your drawing!", true);
+
+    guessTimerId = setTimeout(() => {
+      guessTimerId = null;
+      isThinking = false;
+      const result = recognizeDrawing(rawStrokes);
+      if (!result) return;
+      lastResult = result;
+
+      setConfidenceMeter(result.confidence);
+
+      // S3: "I don't know this one!" when match is weak
+      if (result.confidence === "unknown") {
+        sfxGuessUnsure();
+        setBuddyMood("unsure");
+        setBuddySpeech(
+          "🤷 I don't know this one!",
+          "unsure",
+          "Hmm, I don't know this one! I only know shapes I've been shown. Tap a shape to teach me, or draw another!"
+        );
+        el.matchClue.classList.add("hidden");
+        el.yesNoRow.classList.add("hidden");
+        el.teachPicker.classList.remove("hidden");
+        el.btnDrawAgain.classList.remove("hidden");
+        updateVisionPanel();
+        return;
+      }
+
+      const shape = SHAPE_MAP[result.label];
+      const matchVoice = result.matchedTemplate.fromUser
+        ? `It looks like the ${shape.name} you taught me!`
+        : "";
+
+      if (result.confidence === "sure") {
+        sfxGuessSure();
+        setBuddyMood("sure");
+        setBuddySpeech(
+          `😀 ${shape.emoji} <b>${shape.name}</b>!`,
+          "happy",
+          `Ooh! I'm super sure that's a ${shape.name}! ${matchVoice} Did I get it right?`
+        );
+      } else if (result.confidence === "pretty") {
+        sfxGuessSure();
+        setBuddyMood("idle");
+        setBuddySpeech(
+          `🙂 ${shape.emoji} <b>${shape.name}</b>?`,
+          "happy",
+          `Hmm, I think that's a ${shape.name}! ${matchVoice} Am I right?`
+        );
+      } else {
+        sfxGuessUnsure();
+        setBuddyMood("unsure");
+        setBuddySpeech(
+          `🤔 Maybe ${shape.emoji} <b>${shape.name}</b>?`,
+          "unsure",
+          `Hmm, I'm not sure! Maybe a ${shape.name}? Tell me if I got it wrong!`
+        );
+      }
+
+      // Show matched example clue
+      el.matchThumb.src = result.matchedTemplate.thumb;
+      if (result.matchedTemplate.fromUser) {
+        el.matchText.innerHTML = `⭐ Your ${shape.name}!`;
+        highlightLearnedCard(result.matchedTemplate.id);
+      } else {
+        el.matchText.textContent = `⭐ Starter ${shape.name}`;
+      }
+      el.matchClue.classList.remove("hidden");
+
+      el.yesNoRow.classList.remove("hidden");
+      updateVisionPanel();
+    }, 800);
+  }
+
+  function handleYes() {
+    if (!lastResult || !lastResult.label) return;
+    const shape = SHAPE_MAP[lastResult.label];
+    sfxCheer();
+    burstConfetti();
+    setBuddyMood("sure");
+    readyForNewDrawing = true;
+    el.yesNoRow.classList.add("hidden");
+    el.teachPicker.classList.add("hidden");
+    el.btnDrawAgain.classList.remove("hidden");
+    setBuddySpeech(
+      `🎉 Yay! ${shape.emoji} ${shape.name}!`,
+      "happy",
+      `Yay! I guessed your ${shape.name}! Draw another one!`
+    );
+  }
+
+  function handleNo() {
+    if (!lastResult) return;
+    sfxBoop();
+    el.yesNoRow.classList.add("hidden");
+    el.teachPicker.classList.remove("hidden");
+    setBuddyMood("unsure");
+    setBuddySpeech(
+      "Oops! Teach me! 😅",
+      "unsure",
+      "Oops, silly me! Tap the shape you drew so I can learn it!"
+    );
+  }
+
+  function teachShape(shapeId) {
+    const rawStrokes = strokes.map(s => s.points);
+    if (rawStrokes.length === 0) return;
+
+    const thumb = renderStrokesToThumb(rawStrokes, activeColor);
+    const saved = addTemplate(shapeId, rawStrokes, true, thumb);
+    saveLearnedToStorage();
+    const shape = SHAPE_MAP[shapeId];
+
+    sfxLearn();
+    setBuddyMood("aha");
+    readyForNewDrawing = true;
+    el.teachPicker.classList.add("hidden");
+    el.yesNoRow.classList.add("hidden");
+    el.btnDrawAgain.classList.remove("hidden");
+    setConfidenceMeter("sure");
+
+    setBuddySpeech(
+      `💡 Learned ${shape.emoji} <b>${shape.name}</b>!`,
+      "happy",
+      `Aha! A ${shape.name}! I saved your drawing to my memory! Try drawing it again!`
+    );
+
+    renderMemoryShelf();
+    if (saved) highlightLearnedCard(saved.id);
+  }
+
+  function renderMemoryShelf() {
+    const userTpls = templates.filter(t => t.fromUser);
+    el.shelfCount.textContent = `${userTpls.length} saved`;
+    el.shelfItems.innerHTML = "";
+
+    if (userTpls.length === 0) {
+      el.shelfItems.innerHTML = `<div class="shelf-empty">🖍️ Taught doodles show up here!</div>`;
+      return;
+    }
+
+    userTpls.forEach(tpl => {
+      const shape = SHAPE_MAP[tpl.label];
+      const card = document.createElement("div");
+      card.className = "learned-card";
+      card.dataset.tplId = tpl.id;
+      card.innerHTML = `
+        <img src="${tpl.thumb}" alt="Learned ${shape.name}"/>
+        <div class="learned-foot">
+          <div class="learned-badge">${shape.emoji} ${shape.name}</div>
+          <button type="button" class="learned-del" title="Forget this drawing" aria-label="Forget ${shape.name}">×</button>
+        </div>
+      `;
+      card.querySelector(".learned-del").addEventListener("click", () => {
+        const idx = templates.findIndex(x => x.id === tpl.id);
+        if (idx !== -1) templates.splice(idx, 1);
+        saveLearnedToStorage();
+        sfxBoop();
+        renderMemoryShelf();
+      });
+      el.shelfItems.appendChild(card);
+    });
+  }
+
+  function highlightLearnedCard(tplId) {
+    document.querySelectorAll(".learned-card.used-match").forEach(c => c.classList.remove("used-match"));
+    if (!tplId) return;
+    const card = document.querySelector(`.learned-card[data-tpl-id="${tplId}"]`);
+    if (card) card.classList.add("used-match");
+  }
+
+  /* =========================================================
+     8. BUILD SHAPE PICKER & WIRE EVENTS
+     ========================================================= */
+  function buildShapePicker() {
+    el.shapePickerGrid.innerHTML = "";
+    SHAPES.forEach(shape => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "pick-shape-btn";
+      btn.innerHTML = `${shape.svg}<span>${shape.name}</span>`;
+      btn.addEventListener("click", () => teachShape(shape.id));
+      el.shapePickerGrid.appendChild(btn);
+    });
+  }
+
+  // Crayon color selector
+  document.querySelectorAll(".crayon-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".crayon-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      activeColor = btn.dataset.color;
+      sfxBoop();
+    });
+  });
+
+  // Top example hint chips (speak shape name to help pre-readers!)
+  document.querySelectorAll(".shape-chip").forEach(chip => {
+    chip.addEventListener("click", () => {
+      stopDemo();
+      const shape = SHAPE_MAP[chip.dataset.hint];
+      if (!shape) return;
+      sfxBoop();
+      setBuddySpeech(
+        `Try a ${shape.emoji} <b>${shape.name}</b>!`,
+        null,
+        `Try drawing a ${shape.name}, then tap Guess!`
+      );
+    });
+  });
+
+  el.btnUndo.addEventListener("click", () => {
+    stopDemo();
+    cancelPendingGuess();
+    if (strokes.length === 0) return;
+    strokes.pop();
+    readyForNewDrawing = false;
+    sfxBoop();
+    hideGuessUI();
+    setBuddyMood("idle");
+    redrawCanvas();
+  });
+
+  function clearPad() {
+    stopDemo();
+    cancelPendingGuess();
+    strokes = [];
+    readyForNewDrawing = false;
+    sfxBoop();
+    hideGuessUI();
+    setBuddyMood("idle");
+    setBuddySpeech("All clean! ✨", null, "All clean! Draw a new shape and tap Guess!", true);
+    redrawCanvas();
+  }
+
+  el.btnClear.addEventListener("click", clearPad);
+  el.btnDrawAgain.addEventListener("click", clearPad);
+
+  el.btnStartPlay.addEventListener("click", () => {
+    el.playOverlay.classList.add("hidden");
+    getAudioCtx();
+    startFirstActionDemo();
+  });
+
+  el.btnGuess.addEventListener("click", runGuess);
+  el.btnYes.addEventListener("click", handleYes);
+  el.btnNo.addEventListener("click", handleNo);
+
+  el.buddyStage.addEventListener("click", () => {
+    sfxBoop();
+    if (lastSpoken) speak(lastSpoken);
+  });
+
+  el.btnVision.addEventListener("click", () => {
+    showVision = !showVision;
+    el.btnVision.classList.toggle("active", showVision);
+    sfxBoop();
+    updateVisionPanel();
+  });
+
+  el.btnSound.addEventListener("click", () => {
+    soundEnabled = !soundEnabled;
+    el.btnSound.textContent = soundEnabled ? "🔊 Sound On" : "🔇 Muted";
+    el.btnSound.classList.toggle("muted", !soundEnabled);
+    if (!soundEnabled && "speechSynthesis" in window) {
+      try { window.speechSynthesis.cancel(); } catch (e) {}
+    } else if (soundEnabled) {
+      sfxBoop();
+    }
+  });
+
+  el.btnGrownup.addEventListener("click", () => el.modalBackdrop.classList.add("open"));
+  el.btnCloseModal.addEventListener("click", () => el.modalBackdrop.classList.remove("open"));
+  el.modalBackdrop.addEventListener("click", (e) => {
+    if (e.target === el.modalBackdrop) el.modalBackdrop.classList.remove("open");
+  });
+
+  window.addEventListener("resize", resizeCanvas);
+
+  // Boot! Load starter shapes + saved child-taught doodles from browser storage
+  initStarterTemplates();
+  loadLearnedFromStorage();
+  buildShapePicker();
+  renderMemoryShelf();
+  setBuddySpeech(
+    "Draw a shape! 🖍️",
+    null,
+    "Hi! I'm Doodle Buddy! Draw a circle, square, triangle, line, or heart, then tap Guess!",
+    true
+  );
+  resizeCanvas();
+})();
+</script>
+</body>
+</html>
