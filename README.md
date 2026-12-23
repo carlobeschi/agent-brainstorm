@@ -16,6 +16,8 @@ Human collaboration is a useful source of inspiration. Possibly also a limitatio
 
 **agent-brainstorm is a little playground for exploring these questions.**
 
+**[Play, Watch, Run](https://carlobeschi.github.io/agent-brainstorm/)** · Try three experiments in your browser. Pick a game or a business idea before you see who made it, watch the agents work through the brief, or download the setup to run it with your own agents.
+
 ## How it works
 
 Give several coding agents the same brief in a local web app. They work independently, then see selected contributions from the others at each stage.
